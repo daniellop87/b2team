@@ -81,7 +81,7 @@ function editor(it) {
   const set = (k, conv = (x) => x) => (e) => { it[k] = conv(e.target.value); touch(it); };
   const [min, max] = LIMITE[it.type] || [], opts = it.options && h('div', { class: 'pila corta' });
   const drawOpts = () => conFoco(opts, () => opts.replaceChildren(...it.options.map((o, i) => h('div', { class: 'opcion' },
-    it.type === 'quiz' ? h('label', { class: `letra r${i}`, title: 'Marcar como correcta' }, h('input', { type: 'radio', name: `ok-${key(it)}`, checked: it.correct === i, 'aria-label': `${LETTERS[i]} es la correcta`, onchange: () => { it.correct = i; touch(it); drawOpts(); } }), it.correct === i ? '✓' : LETTERS[i])
+    it.type === 'quiz' ? h('label', { class: `letra r${i} ${it.correct === i ? 'marcada' : ''}`, title: 'Marcar como correcta' }, h('input', { type: 'radio', name: `ok-${key(it)}`, checked: it.correct === i, 'aria-label': `${LETTERS[i]} es la correcta`, onchange: () => { it.correct = i; touch(it); drawOpts(); } }), it.correct === i ? '✓' : LETTERS[i])
       : h('span', { class: `letra r${i % 4}` }, it.type === 'orden' ? i + 1 : LETTERS[i]),
     h('input', { value: o, maxlength: 80, 'aria-label': `Opción ${LETTERS[i]}`, placeholder: it.type === 'orden' ? `Va en el puesto ${i + 1}` : `Opción ${LETTERS[i]}`, oninput: (e) => { it.options[i] = e.target.value; touch(it); } }),
     it.options.length > min && h('button', { type: 'button', class: 'btn chico', 'aria-label': `Quitar opción ${LETTERS[i]}`, onclick: () => {
@@ -247,6 +247,7 @@ function dibuja() {
   tabs.replaceChildren(...[['pruebas', 'Pruebas'], ['diseno', 'Diseño'], ['aportes', pend ? `Aportaciones (${pend})` : 'Aportaciones'], ['ajustes', 'Ajustes']].map(([k, label]) =>
     h('button', { type: 'button', 'aria-current': tab === k ? 'page' : null, 'data-foco': `tab-${k}`, onclick: () => { tab = k; draw(); if (k === 'aportes') refresca(); } }, label)));
   body.replaceChildren(...{ pruebas: drawItems, diseno: drawDesign, aportes: drawContribs, ajustes: drawSettings }[tab]().flat().filter(Boolean));
+  tabs.closest('.editor')?.classList.toggle('ultima', tab === 'ajustes');
   pintaVista();
 }
 function planBox() {

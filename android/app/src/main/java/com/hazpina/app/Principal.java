@@ -139,7 +139,8 @@ public class Principal extends Activity {
         s.setUserAgentString(s.getUserAgentString() + " HazPinaApp/" + BuildConfig.VERSION_NAME);
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DE_PRUEBA);
         // Solo se cargan páginas de nuestro servidor (ver shouldOverrideUrlLoading), así que nadie más llega a este puente.
-        web.addJavascriptInterface(BuildConfig.DE_PRUEBA ? new PuenteDePrueba() : new Puente(), "PinaApp");
+        Puente puente = BuildConfig.DE_PRUEBA ? new PuenteDePrueba() : new Puente();
+        web.addJavascriptInterface(puente, "PinaApp");
         web.setWebViewClient(new Navegacion());
         web.setWebChromeClient(new Pagina());
         web.setDownloadListener((url, agente, disposicion, tipo, largo) -> descarga(url, disposicion, tipo));
