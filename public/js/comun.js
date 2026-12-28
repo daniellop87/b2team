@@ -148,3 +148,18 @@ export function rombo({ deadline, total, frozen, onTick }) {
   requestAnimationFrame(() => { started = true; });
   return el;
 }
+
+// En las aplicaciones no hay pestañas: los textos legales se leen encima, sin perder lo que se estaba escribiendo.
+if (/HazPinaApp\//.test(navigator.userAgent) && !location.pathname.startsWith('/legal/')) addEventListener('click', (e) => {
+  const a = e.target.closest?.('a[href^="/legal/"]');
+  if (!a) return;
+  e.preventDefault();
+  act(async () => {
+    const r = await fetch(a.getAttribute('href')), doc = new DOMParser().parseFromString(await r.text(), 'text/html'), texto = doc.querySelector('main');
+    if (!r.ok || !texto) throw new Error('No se ha podido abrir. Comprueba la conexión.');
+    texto.querySelectorAll('nav').forEach((x) => x.remove()); texto.firstElementChild.remove();
+    document.querySelector('.lectura')?.close('');
+    const d = h('dialog', { class: 'dialogo lectura' }, [...texto.childNodes], h('button', { type: 'button', class: 'btn fuerte', onclick: () => d.close('') }, 'Cerrar'));
+    d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal(); d.scrollTop = 0;
+  })();
+});

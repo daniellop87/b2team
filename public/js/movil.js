@@ -16,8 +16,9 @@ export function movil(s, send, store) {
     h('section', { class: `paso ${s.phase}` }, body),
     reac && h('div', { class: 'reacciones', role: 'group', 'aria-label': 'Reacciones para la pantalla' }, REACCIONES.map((e, i) => h('button', { type: 'button', 'aria-label': `Mandar ${e}`, onclick: (ev) => { send({ t: 'react', v: i }); const b = ev.currentTarget; b.classList.remove('salta'); void b.offsetWidth; b.classList.add('salta'); } }, e)))];
 }
+const denuncia = () => h('p', { class: 'letrapequena' }, h('a', { href: '/legal/denunciar', target: '_blank' }, 'Denunciar un nombre o una foto'));
 const lobby = (s, send) => (s.teams.length && !s.teams.includes(s.me.team) ? [h('h1', {}, 'Elige tu equipo'), h('p', {}, 'Ahora se juega por equipos.'), h('div', { class: 'eligeequipo' }, s.teams.map((t) => h('button', { type: 'button', class: 'btn', onclick: () => send({ t: 'team', team: t }) }, t)))] : [avatar(s.me.avatar, 'grande'), h('h1', {}, 'Ya estás dentro'), h('p', {}, 'Mira la pantalla: empezamos enseguida.'),
-  ['boda', 'cumple', 'despedida'].includes(s.kind) && h('a', { class: 'btn', href: `/aportar/${s.contrib}`, target: '_blank' }, 'Mandar una foto o una anécdota')]);
+  ['boda', 'cumple', 'despedida'].includes(s.kind) && h('a', { class: 'btn', href: `/aportar/${s.contrib}`, target: '_blank' }, 'Mandar una foto o una anécdota'), s.code && denuncia()]);
 const ready = (s) => [h('div', { class: 'ficha' }, icono(s.item.type)), h('p', { class: 'tipo' }, PRUEBAS[s.item.type].name), h('h1', { class: largo(s.item.text) }, s.item.text), h('p', {}, PRUEBAS[s.item.type].regla), extra(s.item), rombo({ deadline: s.deadline, total: s.intro / 1000 })];
 
 function open(s, send, store) {

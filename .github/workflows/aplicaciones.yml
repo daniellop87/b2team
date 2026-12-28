@@ -100,7 +100,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { sistema: ubuntu-22.04, playwright: 1.22.2, nombre: ios15 }
+          - { sistema: ubuntu-22.04, playwright: 1.24.2, nombre: ios15 }
           - { sistema: ubuntu-24.04, playwright: latest, nombre: actual }
     steps:
       - uses: actions/checkout@v4

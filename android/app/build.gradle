@@ -19,6 +19,8 @@ android {
     buildFeatures { buildConfig true }
     compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
     signingConfigs {
+        // Clave pública y sin valor, solo para que una versión de prueba se pueda instalar encima de otra.
+        debug { storeFile file('prueba.keystore'); storePassword 'android'; keyAlias 'prueba'; keyPassword 'android' }
         if (almacen) {
             tienda {
                 storeFile file(almacen)

@@ -347,7 +347,9 @@ public class Principal extends Activity {
 
     private void eligeFichero() {
         if (esperaFichero == null) return;
-        Intent i = Intent.createChooser(pideFichero.createIntent(), getString(R.string.elige_foto));
+        // El sistema solo mira el primer tipo que pide la web (JPEG): se piden todos.
+        Intent galeria = pideFichero.createIntent().setType("image/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/jpeg", "image/png", "image/webp"});
+        Intent i = Intent.createChooser(galeria, getString(R.string.elige_foto));
         fotoNueva = null;
         if (puedeFotografiar() && tiene(Manifest.permission.CAMERA)) {
             try {

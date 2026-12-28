@@ -41,13 +41,13 @@ export function ajusta(root) {
     x.style.removeProperty('font-size');
     for (let i = 0; i < 24 && t.offsetHeight > e.clientHeight; i++) x.style.setProperty('font-size', `${parseFloat(getComputedStyle(x).fontSize) * .94}px`, 'important');
   }
-  // Las respuestas de todos: se encoge la letra hasta que caben, sin bajar de lo que se lee de lejos; si aún sobran, se dice cuántas faltan.
+  // Las respuestas de todos: se encoge la letra hasta que caben, sin bajar de lo que se lee de lejos; si aún sobran, las vistas previas dicen cuántas faltan.
   for (const e of root.querySelectorAll('.nube, .notas')) {
     const no = () => e.scrollWidth > e.clientWidth + 1 || e.lastElementChild.getBoundingClientRect().bottom > e.getBoundingClientRect().bottom + 1, alto = e.closest('.tele').clientHeight;
     if (e.matches('.nube')) { for (let z = 1; z > .4; z *= .95) { e.style.setProperty('--z', z); if (!no()) break; } continue; }
     e.style.removeProperty('font-size'); e.querySelector('.resto')?.remove(); for (const x of e.children) x.hidden = false;
     for (let i = 0; i < 30 && no() && parseFloat(getComputedStyle(e.firstElementChild).fontSize) * .95 >= alto * .025; i++) e.style.setProperty('font-size', `${parseFloat(getComputedStyle(e).fontSize) * .95}px`, 'important');
-    if (!no()) continue;
+    if (!no() || e.closest('.marco.entera') || !e.closest('.marco')) continue; // la pantalla de verdad las pasa por páginas (pantalla.js)
     const todas = [...e.children], resto = h('li', { class: 'resto' }); e.append(resto);
     for (let n = todas.length - 1; n > 0 && no(); n--) { todas[n].hidden = true; resto.textContent = `y ${todas.length - n} más`; }
   }

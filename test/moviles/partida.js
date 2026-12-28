@@ -2,6 +2,7 @@
 //   node test/moviles/partida.js <depuración> <web> <carpeta de capturas> [dirección de la web vista desde el aparato]
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import WebSocket from 'ws';
 import { espera, pagina } from './cdp.js';
 
@@ -35,7 +36,7 @@ let nFoto = 0;
 const mira = async (nombre) => {
   await espera(500);
   const d = await p.desborda(); if (d > 1) fallos.push(`${nombre}: se sale ${d} px por la derecha`);
-  fs.writeFileSync(path.join(dir, `${String(++nFoto).padStart(2, '0')}-${nombre}.png`), await p.foto());
+  fs.writeFileSync(path.join(dir, `${String(++nFoto).padStart(2, '0')}-${nombre}.png`), process.env.FOTO_ADB ? execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 5e7, timeout: 20000 }) : await p.foto()); // el WebView de Android 9 no sabe hacerse fotos
 };
 const paso = async (nombre, fn) => { try { await fn(); console.log(`  bien  ${nombre}`); } catch (e) { fallos.push(`${nombre}: ${e.message}`); console.log(`  MAL   ${nombre}`); await mira(`fallo-${nombre}`).catch(() => {}); } };
 

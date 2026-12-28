@@ -55,5 +55,5 @@ function instalar() {
   if (iphone) return h('section', { class: 'instalar' }, h('strong', {}, 'Tenla a mano en tu iPhone'), h('p', {}, 'En Safari, toca Compartir y luego «Añadir a pantalla de inicio».'));
   return window.pinaInstala && h('section', { class: 'instalar' }, h('strong', {}, 'Tenla a mano'), h('button', { class: 'btn fuerte', onclick: act(async () => { const e = window.pinaInstala; window.pinaInstala = null; await e.prompt(); if ((await e.userChoice).outcome === 'accepted') toast('Instalada. Búscala entre tus aplicaciones.'); draw(); }) }, 'Instalar en este móvil'));
 }
-document.addEventListener('pina-instalable', draw);
+document.addEventListener('pina-instalable', () => { if (!instalada && !app.querySelector('.instalar')) app.append(instalar()); });
 draw();

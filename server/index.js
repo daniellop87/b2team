@@ -307,7 +307,7 @@ const page = (file) => (_req, res) => res.sendFile(path.join(PUBLIC, file));
 const portada = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
 app.get('/', (req, res) => (enApp(req) ? res.redirect('/app') : res.type('html').send(portada.replaceAll('__BASE__', esc(baseUrl(req))))));
 app.get('/robots.txt', (_req, res) => res.type('text').send('User-agent: *\nAllow: /$\nAllow: /legal/\nAllow: /css/\nAllow: /js/\nAllow: /fuentes/\nAllow: /og.png\nAllow: /iconos/\nAllow: /app.webmanifest\nDisallow: /\n'));
-app.get('/legal/:doc', (req, res) => (Object.hasOwn(LEGAL, req.params.doc) ? res.type('html').send(paginaLegal(req.params.doc)) : fail(404, 'Esta página no existe')));
+app.get('/legal/:doc', (req, res) => (Object.hasOwn(LEGAL, req.params.doc) ? res.type('html').send(paginaLegal(req.params.doc, enApp(req))) : fail(404, 'Esta página no existe')));
 for (const [route, file] of [['/app', 'app'], ['/entrar', 'entrar'], ['/panel', 'panel'], ['/cuenta', 'cuenta'], ['/evento/:id', 'evento'], ['/directo/:id', 'directo'],
   ['/pantalla/:code', 'pantalla'], ['/j/:code', 'jugar'], ['/aportar/:token', 'aportar'], ['/cartel/:id', 'cartel']]) app.get(route, page(`${file}.html`));
 

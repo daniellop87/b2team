@@ -16,9 +16,10 @@ jobs:
         env:
           ALMACEN: ${{ secrets.PINA_ALMACEN_BASE64 }}
           PINA_ALMACEN_CLAVE: ${{ secrets.PINA_ALMACEN_CLAVE }}
-          PINA_VERSION: ${{ github.run_number }}
+          NUMERO: ${{ github.run_number }}
         run: |
           [ -n "$ALMACEN" ] || { echo "Falta el secreto PINA_ALMACEN_BASE64 (ver APPS.md)"; exit 1; }
+          export PINA_VERSION=$((1000 + NUMERO)) # siempre por encima de lo que se haya subido a mano
           export PINA_ALMACEN=$RUNNER_TEMP/hazpina.jks
           echo "$ALMACEN" | base64 -d > "$PINA_ALMACEN"
           ./gradlew bundleRelease assembleRelease

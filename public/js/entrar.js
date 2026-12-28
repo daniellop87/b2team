@@ -41,5 +41,7 @@ function draw() {
   h('p', {}, isNew ? '¿Ya tienes cuenta? ' : '¿Es tu primera vez? ', h('button', { type: 'button', class: 'enlace', onclick: () => { isNew = !isNew; draw(); } }, isNew ? 'Entra' : 'Crea una cuenta')));
   marco(f);
 }
+// En la aplicación, un enlace nuevo del correo llega sin recargar la página.
+addEventListener('hashchange', () => { if (/^#clave=/.test(location.hash)) location.reload(); });
 app.className = 'acceso';
 draw();

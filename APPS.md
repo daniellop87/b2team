@@ -22,6 +22,7 @@ Las aplicaciones abren tu web, así que **la web tiene que estar publicada** (ve
 El fichero `app-debug.apk` es la versión de prueba. Se instala junto a la definitiva y deja elegir qué servidor abrir.
 
 1. Pásalo al móvil y ábrelo. Android pedirá permiso para instalar aplicaciones de ese origen.
+   Si tienes una versión de prueba anterior a esta y no se deja instalar, desinstálala primero.
 2. Escribe la dirección de tu web o la del ordenador que la tiene encendida, por ejemplo `http://192.168.1.20:3000`. El móvil y el ordenador tienen que estar en el mismo wifi.
 
 El APK recién hecho está siempre en GitHub: pestaña **Actions**, flujo **Aplicaciones**, apartado **Artifacts**, `hazpina-prueba`.
@@ -47,7 +48,7 @@ keytool -genkeypair -v -keystore hazpina.jks -alias hazpina -keyalg RSA -keysize
 
 Después, en **Actions → Android para la tienda → Run workflow**. Salen dos ficheros: `app-release.aab` para Google Play y `app-release.apk` para repartirlo tú.
 
-**En tu ordenador**, con Android Studio: abre la carpeta `android` y usa *Build → Generate Signed App Bundle / APK*.
+**En tu ordenador**, con Android Studio: abre la carpeta `android` y usa *Build → Generate Signed App Bundle / APK*. Google Play rechaza un número de versión repetido: antes de cada subida, cambia el `1` de `versionCode` en `android/app/build.gradle` por uno mayor que el último que subiste. En GitHub sube solo, a partir de 1001.
 
 ### 3. Que los QR se abran en la aplicación
 
@@ -63,8 +64,9 @@ Google Play vuelve a firmar con otra clave: añade también su huella (*Play Con
 
 1. Crea la cuenta en [play.google.com/console](https://play.google.com/console). Con una cuenta **personal** nueva, Google exige una prueba cerrada con 12 personas durante 14 días antes de publicar. Con una cuenta **de empresa** no.
 2. Crea la aplicación, sube el `.aab` y rellena la ficha. La política de privacidad está en `/legal/privacidad`.
-3. En *Seguridad de los datos* declara: correo y nombre de quien organiza, y nombre y fotos de quien participa.
-4. En *Acceso a la aplicación* da un usuario de prueba para que puedan revisarla.
+3. En *Seguridad de los datos* declara: correo y nombre de quien organiza, y nombre y fotos de quien participa. La dirección para pedir el borrado de la cuenta es `https://hazpina.com/legal/privacidad#borrar-cuenta`.
+4. En *Clasificación de contenido* di que hay contenido de usuarios. Se puede denunciar desde la propia aplicación (`/legal/denunciar`), como piden Google y Apple. Mira ese correo a menudo.
+5. En *Acceso a la aplicación* da un usuario de prueba para que puedan revisarla.
 
 ## iPhone
 
@@ -88,7 +90,7 @@ cd ios && xcodegen && open HazPina.xcodeproj
 ```
 
 3. En *Signing & Capabilities* elige tu equipo. Conecta el iPhone y dale a ▶ para probarla.
-4. *Product → Archive → Distribute App* la envía a App Store Connect.
+4. *Product → Archive → Distribute App* la envía a App Store Connect. En cada subida nueva aumenta `CURRENT_PROJECT_VERSION` en `ios/project.yml` y vuelve a ejecutar `xcodegen`.
 5. Pon tu Team ID en `APPLE_EQUIPO`, dentro de `ajustes.txt`, para que los QR se abran en la aplicación.
 
 **Aviso:** Apple rechaza a veces las aplicaciones que son «solo una web» (norma 4.2). Esta tiene lector de QR, cámara, voz, impresión y pantalla grande, pero no hay garantía de que la acepten.

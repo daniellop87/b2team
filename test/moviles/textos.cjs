@@ -18,6 +18,7 @@ function repaso(min) {
     if (parseFloat(c.fontSize) < min) dice(`pequeño ${parseFloat(c.fontSize).toFixed(1)}px`);
     let clip = null, desliza = false;
     for (let a = e; a && a !== document.body; a = a.parentElement) { const s = getComputedStyle(a); if (/auto|scroll/.test(s.overflowX + s.overflowY)) desliza = true; if (!clip && /hidden|clip/.test(s.overflowX + s.overflowY)) clip = a; }
+    const notas = e.closest('.notas'); if (notas && rs[0].left >= notas.getBoundingClientRect().right - 1) continue; // está en la página siguiente
     if (desliza) continue;
     for (const x of rs) {
       if (x.right > W + 1.5 || x.left < -1.5) { dice(`fuera por los lados ${Math.round(x.left)}..${Math.round(x.right)}`); break; }
