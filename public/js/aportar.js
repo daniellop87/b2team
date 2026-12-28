@@ -26,7 +26,7 @@ function draw(ev) {
   }) },
   h('div', { class: 'conmuta', role: 'group', 'aria-label': 'Qué quieres mandar' }, [['photo', 'Foto'], ['anecdote', 'Anécdota'], ['question', 'Pregunta']].map(([k, l]) => h('button', { type: 'button', 'aria-pressed': String(k === kind), onclick: () => { author = f.author.value; kind = k; conFoco(app, () => draw(ev)); } }, l))),
   fields, h('label', { class: 'campo' }, 'Tu nombre', h('input', { name: 'author', value: author, required: true, maxlength: 40, autocomplete: 'name' })),
-  h('button', { class: 'btn fuerte grande' }, 'Enviar'));
+  h('button', { class: 'btn fuerte grande' }, 'Enviar'), h('p', { class: 'letrapequena' }, 'Manda solo fotos que puedas compartir. ', h('a', { href: '/legal/privacidad', target: '_blank' }, 'Qué hacemos con lo que envías')));
   show(cab(ev), h('p', { class: 'centro' }, 'Manda una foto, una anécdota o una pregunta. Puede acabar en la pantalla grande.'), f, logo(null, 'firma'));
 }
 try { const ev = await api(url); document.title = `${ev.title} · ${MARCA}`; vestir(document.documentElement, ev.look); draw(ev); } catch (e) { failPage(e.message); }

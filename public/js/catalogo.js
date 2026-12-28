@@ -33,18 +33,21 @@ export const PRUEBAS = {
   text: { name: 'Respuesta libre', desc: 'Frases cortas que salen juntas en pantalla.', regla: 'Escribe lo que quieras' },
   slide: { name: 'Foto o mensaje', desc: 'Una pausa para enseñar algo.', regla: '' },
 };
+// ---------- sonido ----------
+export const MUSICAS = { concurso: 'De concurso', fiesta: 'De fiesta', elegante: 'Elegante', noche: 'Nocturna' };
+export const musicaDe = (sound, look) => (Object.hasOwn(MUSICAS, sound?.style || '') ? sound.style : (TEMAS[look?.theme] || TEMAS.pina).musica);
 export const REACCIONES = ['👏', '😂', '❤️', '🔥'];
 
 // ---------- temas ----------
 const PALETA = [['#cf3420', '#ffffff'], ['#2458e6', '#ffffff'], ['#f6c90e', '#10231c'], ['#f5a9c5', '#10231c']];
 export const TEMAS = {
-  pina: { name: 'Piña', desc: 'La de la casa', letra: 'archivo', deco: 'pina', fondo: '#0c3a2d', fondo2: '#14523f', texto: '#ffffff', acento: '#f6c90e', r: PALETA },
-  jardin: { name: 'Jardín', desc: 'Bodas de día', letra: 'bodoni', deco: 'hojas', fondo: '#eaf0ea', fondo2: '#d6e2d8', texto: '#4a1a2c', acento: '#8c2f4b', r: [['#8c2f4b', '#ffffff'], ['#3f6b57', '#ffffff'], ['#e8c4b8', '#4a1a2c'], ['#b9cfe0', '#1e2f40']] },
-  gala: { name: 'Gala', desc: 'Bodas de noche', letra: 'bodoni', deco: 'marco', fondo: '#12263a', fondo2: '#1d3a55', texto: '#f7f3ea', acento: '#dfc48a', r: [['#dfc48a', '#12263a'], ['#7fa8c9', '#0c1b2a'], ['#f7f3ea', '#12263a'], ['#a8485a', '#ffffff']] },
-  confeti: { name: 'Confeti', desc: 'Cumpleaños', letra: 'shrikhand', deco: 'confeti', fondo: '#ffe15a', fondo2: '#ffd21f', texto: '#3b1258', acento: '#d81e6b', r: [['#d81e6b', '#ffffff'], ['#3b1258', '#ffffff'], ['#0a7a83', '#ffffff'], ['#ffffff', '#3b1258']] },
-  noche: { name: 'Noche', desc: 'Despedidas y pubs', letra: 'condensada', deco: 'focos', fondo: '#2b0f3f', fondo2: '#431a60', texto: '#ffffff', acento: '#ff8a5c', r: [['#ff8a5c', '#2b0f3f'], ['#66d9c2', '#17302b'], ['#ffd9f0', '#2b0f3f'], ['#7a4bff', '#ffffff']] },
-  verbena: { name: 'Verbena', desc: 'Fiestas del pueblo', letra: 'bowlby', deco: 'banderines', fondo: '#b3261e', fondo2: '#8f1a14', texto: '#ffffff', acento: '#ffcf33', r: [['#ffcf33', '#4a0d08'], ['#14508c', '#ffffff'], ['#ffffff', '#7a140e'], ['#1d6b46', '#ffffff']] },
-  oficina: { name: 'Oficina', desc: 'Empresas', letra: 'normal', deco: 'bloques', fondo: '#f4f6f9', fondo2: '#e2e8f1', texto: '#152238', acento: '#1f4fd1', r: [['#1f4fd1', '#ffffff'], ['#0e7a6b', '#ffffff'], ['#f2b632', '#152238'], ['#c23b5a', '#ffffff']] },
+  pina: { name: 'Piña', desc: 'La de la casa', musica: 'concurso', letra: 'archivo', deco: 'pina', fondo: '#0c3a2d', fondo2: '#14523f', texto: '#ffffff', acento: '#f6c90e', r: PALETA },
+  jardin: { name: 'Jardín', desc: 'Bodas de día', musica: 'elegante', letra: 'bodoni', deco: 'hojas', fondo: '#eaf0ea', fondo2: '#d6e2d8', texto: '#4a1a2c', acento: '#8c2f4b', r: [['#8c2f4b', '#ffffff'], ['#3f6b57', '#ffffff'], ['#e8c4b8', '#4a1a2c'], ['#b9cfe0', '#1e2f40']] },
+  gala: { name: 'Gala', desc: 'Bodas de noche', musica: 'elegante', letra: 'bodoni', deco: 'marco', fondo: '#12263a', fondo2: '#1d3a55', texto: '#f7f3ea', acento: '#dfc48a', r: [['#dfc48a', '#12263a'], ['#7fa8c9', '#0c1b2a'], ['#f7f3ea', '#12263a'], ['#a8485a', '#ffffff']] },
+  confeti: { name: 'Confeti', desc: 'Cumpleaños', musica: 'fiesta', letra: 'shrikhand', deco: 'confeti', fondo: '#ffe15a', fondo2: '#ffd21f', texto: '#3b1258', acento: '#d81e6b', r: [['#d81e6b', '#ffffff'], ['#3b1258', '#ffffff'], ['#0a7a83', '#ffffff'], ['#ffffff', '#3b1258']] },
+  noche: { name: 'Noche', desc: 'Despedidas y pubs', musica: 'noche', letra: 'condensada', deco: 'focos', fondo: '#2b0f3f', fondo2: '#431a60', texto: '#ffffff', acento: '#ff8a5c', r: [['#ff8a5c', '#2b0f3f'], ['#66d9c2', '#17302b'], ['#ffd9f0', '#2b0f3f'], ['#7a4bff', '#ffffff']] },
+  verbena: { name: 'Verbena', desc: 'Fiestas del pueblo', musica: 'fiesta', letra: 'bowlby', deco: 'banderines', fondo: '#b3261e', fondo2: '#8f1a14', texto: '#ffffff', acento: '#ffcf33', r: [['#ffcf33', '#4a0d08'], ['#14508c', '#ffffff'], ['#ffffff', '#7a140e'], ['#1d6b46', '#ffffff']] },
+  oficina: { name: 'Oficina', desc: 'Empresas', musica: 'concurso', letra: 'normal', deco: 'bloques', fondo: '#f4f6f9', fondo2: '#e2e8f1', texto: '#152238', acento: '#1f4fd1', r: [['#1f4fd1', '#ffffff'], ['#0e7a6b', '#ffffff'], ['#f2b632', '#152238'], ['#c23b5a', '#ffffff']] },
 };
 const lum = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((a, c, i) => a + c * [0.2126, 0.7152, 0.0722][i], 0);
 export const contraste = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };

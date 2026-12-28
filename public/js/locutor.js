@@ -1,0 +1,41 @@
+// Lo que dice el presentador en cada momento. Funciones puras: reciben el estado de la pantalla y devuelven una frase.
+import { num, plural } from './texto.js';
+
+const pick = (list, i = 0) => list[Math.abs(i) % list.length];
+const lista = (a) => (a.length < 2 ? a[0] : `${a.slice(0, -1).join(', ')} y ${a.at(-1)}`);
+const primeros = (l) => (l || []).filter((x) => x.place === 1).map((x) => x.name);
+
+export const INVITA = ['Saca el móvil, escanea el código y entra a jugar.', 'Todavía estás a tiempo. Escanea el código de la pantalla.', '¿A qué esperas? Apunta con la cámara y ponte un nombre.'];
+
+export function anuncia(s) {
+  const it = s.item, saludo = s.index === 1 ? '¡Empezamos!' : s.index === s.total && s.total > 2 ? 'Última prueba.' : '';
+  const regla = { pulsador: 'Al pulsador.', numero: 'A ojo.', orden: 'Pon orden.', bingo: 'Marca las canciones que reconozcas.', nube: 'En una palabra.' }[it.type] || '';
+  return [saludo, it.double && 'Esta vale doble.', it.type === 'bingo' ? `${it.text}.` : regla, it.type === 'bingo' ? regla : it.text].filter(Boolean).join(' ');
+}
+export function resultado(s) {
+  const it = s.item, n = s.index || 0;
+  switch (it.type) {
+    case 'quiz': {
+      const ok = s.counts[s.correct], quien = !ok ? 'No ha acertado nadie.' : ok === s.count && ok > 1 ? '¡Habéis acertado todos!' : ok === 1 ? 'Solo ha acertado una persona.' : `Han acertado ${ok}.`;
+      return `${pick(['La respuesta era', 'La buena era', 'Era'], n)}: ${it.options[s.correct]}. ${quien}`;
+    }
+    case 'numero': return `Eran ${num(s.answer)} ${it.unit || ''}. ${s.near?.[0] ? (s.near[0].value === s.answer ? `¡${s.near[0].name} lo ha clavado!` : `Quien más se ha acercado es ${s.near[0].name}.`) : ''}`;
+    case 'orden': return s.perfect ? `${plural(s.perfect, 'persona lo ha clavado', 'personas lo han clavado')}.` : 'Nadie ha acertado el orden completo.';
+    case 'pulsador': return s.winner ? `¡Correcto! Punto para ${s.winner.name}.` : `Nadie lo ha sabido. ${s.answer ? `Era: ${s.answer}.` : ''}`;
+    case 'poll': { const max = Math.max(...s.counts); if (!max) return ''; const g = it.options.filter((_, i) => s.counts[i] === max); return g.length > 1 ? `Hay empate entre ${lista(g)}.` : `La sala ha elegido: ${g[0]}.`; }
+    case 'nube': return s.cloud?.[0]?.n > 1 ? `La palabra más repetida: ${s.cloud[0].w}.` : '';
+    case 'bingo': return s.bingo ? `¡Bingo! ¡Bingo de ${s.bingo}!` : '';
+    default: return '';
+  }
+}
+export function cabeza(s) {
+  const g = primeros(s.teamRanking?.length ? s.teamRanking : s.ranking);
+  return !g.length || g.length > 3 ? '' : g.length > 1 ? `Empate en cabeza entre ${lista(g)}.` : `En cabeza va ${g[0]}.`;
+}
+export function despide(s) {
+  const l = s.teamRanking?.length ? s.teamRanking : s.ranking, g = primeros(l);
+  if (!g.length) return '¡Hasta la próxima!';
+  return g.length > 1 ? `¡Se acabó! Empate en lo más alto entre ${lista(g.slice(0, 4))}. ¡Enhorabuena!` : `¡Se acabó! Y gana… ¡${g[0]}, con ${num(l[0].score)} puntos! ¡Un aplauso!`;
+}
+// Tiempo de la cuenta atrás para que dé tiempo a leer la pregunta antes de que corra el reloj.
+export const lectura = (s) => Math.min(17000, 1600 + anuncia(s).length * 68);

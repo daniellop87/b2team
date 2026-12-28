@@ -1,0 +1,140 @@
+# Abrir Haz Piña al público
+
+Calcula una tarde, más lo que tarden en verificarte Stripe y el proveedor de correo.
+
+## 1. Lo que tienes que contratar
+
+| Qué | Para qué |
+| --- | --- |
+| Dominio `hazpina.com` (y mejor también `hazpiña.com`) | La dirección de la web y de los QR |
+| Un servidor Linux con 2 GB de memoria y Docker | Donde funciona la aplicación. Mejor en la Unión Europea, por los datos |
+| Cuenta de Stripe | Cobrar con tarjeta |
+| Un correo con envío SMTP | Mandar los enlaces para recuperar la contraseña |
+
+En el dominio, crea un registro `A` que apunte a la IP del servidor. En el servidor, abre los puertos 80 y 443.
+
+## 2. Poner en marcha
+
+En el servidor, dentro de la carpeta del proyecto, crea el fichero de ajustes y rellénalo:
+
+```bash
+cp ajustes.ejemplo.txt ajustes.txt && chmod 600 ajustes.txt && nano ajustes.txt
+```
+
+Guarda el dominio, para no repetirlo en cada orden:
+
+```bash
+echo "DOMINIO=hazpina.com" > .env
+```
+
+Prepara la carpeta de las copias:
+
+```bash
+mkdir -p copias && sudo chown 1000:1000 copias
+```
+
+Arranca. El certificado HTTPS se pide y se renueva solo:
+
+```bash
+docker compose up -d --build
+```
+
+## 3. Cobros
+
+Haz primero todo esto en el modo de prueba de Stripe.
+
+1. Copia la clave secreta en `STRIPE_SECRET_KEY`.
+2. Crea un webhook a `https://hazpina.com/api/stripe` con estos eventos: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `customer.subscription.created`, `customer.subscription.updated` y `customer.subscription.deleted`. Copia su secreto en `STRIPE_WEBHOOK_SECRET`.
+3. Activa el portal de clientes y permite cancelar suscripciones, eligiendo que terminen al final del periodo pagado. Desde ahí se dan de baja y descargan sus facturas.
+4. Rellena los datos de tu empresa y tu NIF, que salen en las facturas.
+5. Vuelve a ejecutar `docker compose up -d`. Crea una cuenta solo para probar, compra un plan con la tarjeta de prueba `4242 4242 4242 4242` y mira que suba el aforo.
+6. Borra esa cuenta con `docker compose exec app npm run admin -- borrar CORREO seguro`, para que no se quede con planes de mentira.
+7. Repite los pasos del 1 al 4 con el modo real de Stripe, haz una compra de verdad y devuélvetela desde Stripe.
+
+Los precios están en `server/plans.js`. Son finales, con impuestos incluidos.
+
+**Pregunta a tu gestoría** por el alta de actividad, el IVA (sobre todo si vendes fuera de España) y si las facturas de Stripe te sirven o necesitas un programa de facturación. La aplicación no calcula ni declara impuestos.
+
+## 4. Comprobar
+
+Dice qué falta, sin enseñar ninguna clave:
+
+```bash
+docker compose exec app npm run comprobar
+```
+
+Antes de vender, haz un ensayo en un local real: la tele que vayas a usar, su wifi, varios móviles distintos y el volumen puesto.
+
+La voz del presentador la pone el ordenador de la pantalla. En Windows, Edge suele traer las mejores voces en español. El mando avisa si no hay ninguna.
+
+## 5. Copias de seguridad
+
+Una copia a mano, que conserva las 14 últimas:
+
+```bash
+docker compose exec -T app npm run copia -- /copias
+```
+
+Para que se haga cada noche, añade esta línea en `crontab -e`, con la ruta de tu carpeta:
+
+```
+15 5 * * * cd /ruta/al/proyecto && docker compose exec -T app npm run copia -- /copias
+```
+
+Guarda también esas copias fuera del servidor. Si se rompe, las que estén dentro se pierden con él.
+
+Para volver a una copia, para la aplicación, recupérala y arranca. Cambia `NOMBRE` por la carpeta de la copia. No se borra nada: los datos que había quedan apartados.
+
+```bash
+docker compose stop app
+```
+
+```bash
+docker compose run --rm --no-deps app npm run recuperar -- /copias/NOMBRE
+```
+
+```bash
+docker compose start app
+```
+
+Recupera los pagos que entraron después de esa copia, leyéndolos de Stripe:
+
+```bash
+docker compose exec app npm run repasar
+```
+
+Cuando compruebes que todo está bien, borra la carpeta `antes-…` que ha quedado en los datos: contiene información personal.
+
+## 6. Día a día
+
+Actualizar a una versión nueva. Hazlo cuando no haya eventos en marcha; si los hay, se cortan unos segundos y siguen donde estaban:
+
+```bash
+git pull && docker compose up -d --build
+```
+
+Ver los clientes y sus planes:
+
+```bash
+docker compose exec app npm run admin -- clientes
+```
+
+Activar un plan a quien te paga por transferencia:
+
+```bash
+docker compose exec app npm run admin -- plan correo@bar.es local
+```
+
+Ver los errores. Si aparece «COBRO SIN CUENTA» o «COBRO SIN EVENTO», alguien ha pagado algo que ya había borrado y hay que devolvérselo:
+
+```bash
+docker compose logs --tail 100 app
+```
+
+Usa un servicio de vigilancia que abra `https://hazpina.com/salud` cada pocos minutos y te avise si deja de responder.
+
+## 7. Antes de anunciarte
+
+- Haz que un abogado revise los textos de `server/legal.js`. Describen lo que hace la aplicación, pero son una base, no asesoramiento legal.
+- Consulta la marca «Haz Piña» en la OEPM y regístrala si está libre.
+- Firma o acepta los contratos de tratamiento de datos de tu servidor, de Stripe y del correo.

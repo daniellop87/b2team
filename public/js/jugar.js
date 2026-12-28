@@ -27,7 +27,7 @@ async function join(notice) {
   h('div', { class: 'disfraz' }, muestra, h('div', { role: 'group', 'aria-label': 'Cambia tu piña' }, [['Color', 0], ['Cara', 1], ['Gorro', 2]].map(([l, i]) => h('button', { type: 'button', class: 'btn chico', onclick: cambia(i) }, l)))),
   h('label', { class: 'campo' }, 'Tu nombre', h('input', { name: 'name', required: true, maxlength: 20, autocomplete: 'nickname', enterkeyhint: 'go', value: store.get('pina-nombre') || '' })),
   room.teams.length > 0 && h('fieldset', { class: 'equipos' }, h('legend', {}, 'Tu equipo'), room.teams.map((t) => h('label', {}, h('input', { type: 'radio', name: 'team', value: t, required: true }), h('span', {}, t)))),
-  h('button', { class: 'btn fuerte grande' }, 'Entrar a jugar'), logo(null, 'firma'));
+  h('button', { class: 'btn fuerte grande' }, 'Entrar a jugar'), h('p', { class: 'letrapequena' }, h('a', { href: '/legal/privacidad', target: '_blank' }, 'Privacidad')), logo(null, 'firma'));
   show(f);
 }
 function play(token) {

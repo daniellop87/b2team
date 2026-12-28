@@ -1,8 +1,10 @@
-import { PRUEBAS, TIPOS } from './catalogo.js';
+import { musicaDe, PRUEBAS, TIPOS } from './catalogo.js';
 import { act, api, conFoco, euros, h, vestir } from './comun.js';
 import { ajusta, marco } from './escena.js';
 import { avatar, icono, logo } from './marca.js';
 import { movil } from './movil.js';
+import { resultado } from './locutor.js';
+import { crearSonido } from './sonido.js';
 
 const $ = (id) => document.getElementById(id);
 $('logo').append(logo('/')); $('logo2').append(logo('/'));
@@ -20,7 +22,7 @@ const DEMO = {
   despedida: { text: '¿Quién va a perder el móvil esta noche?', options: ['Pablo', 'El padrino', 'El más formal', 'Quien lee esto'], cuenta: 'poll', counts: [9, 4, 3, 2], cuento: 'Para antes del sí: verdades, mentiras y votaciones comprometidas.' },
   empresa: { text: '¿Cuál es la mejor hora para una reunión?', options: ['A primera hora', 'Antes de comer', 'Después de comer', 'Que sea un correo'], cuenta: 'poll', counts: [5, 6, 1, 22], cuento: 'Para el equipo: rompehielos y retos, en la sala o por videollamada.' },
 };
-let tipo = 'bar';
+let tipo = 'bar', ultimo, alCambiar;
 const tabs = $('eventos'), tele = $('tele'), tel = $('movil');
 function demo(pick) {
   const d = DEMO[tipo], t = TIPOS[tipo], done = pick !== undefined, type = d.cuenta || 'quiz', look = { theme: t.theme };
@@ -28,6 +30,7 @@ function demo(pick) {
   const s = { phase: done ? 'reveal' : 'open', kind: tipo, look, title: t.title, code: 'PNA23', host: location.host, index: 3, total: 9, count: n + 1, answered: n, frozen: 14, teams: [],
     item: { id: 'demo', type, text: d.text, options: d.options, time: 20 }, counts: done ? counts : undefined, correct: done && type === 'quiz' ? d.correct : undefined,
     me: { name: 'Tú', avatar: [1, 1, 1], score: ok ? 3820 : 2930, place: ok ? 2 : 6, answer: pick, points: done ? (ok ? 890 : 0) : undefined, streak: ok ? 3 : 0 } };
+  ultimo = s; alCambiar?.();
   tele.replaceChildren(marco(s)); ajusta(tele);
   vestir(tel.parentNode, look);
   conFoco(tel, () => tel.replaceChildren(...movil(s, (m) => { if (m.t === 'answer') setTimeout(() => demo(m.value), 450); }).flat(4).filter((x) => x && !x.classList?.contains('reacciones')), ...(done ? [h('button', { class: 'btn', onclick: () => demo() }, 'Probar otra vez')] : [])), '.btn, .respuestas button');
@@ -37,10 +40,24 @@ function demo(pick) {
 const pinta = () => conFoco(tabs, () => tabs.replaceChildren(...Object.entries(TIPOS).map(([k, t]) => h('button', { type: 'button', 'aria-pressed': String(k === tipo), onclick: () => { tipo = k; pinta(); demo(); } }, t.short))));
 pinta(); demo();
 
+// Muestra de sonido: la misma música y la misma voz que tendrá la pantalla.
+const sonido = crearSonido(), oir = $('oir');
+let suena = false;
+function sonar(habla) {
+  if (!suena) return;
+  sonido.musica(ultimo.phase === 'open' ? 'duda' : 'pausa', musicaDe(null, ultimo.look));
+  if (habla) sonido.di(ultimo.phase === 'open' ? ultimo.item.text : resultado(ultimo));
+}
+alCambiar = () => sonar(true);
+oir.addEventListener('click', async () => {
+  suena = !suena; oir.setAttribute('aria-pressed', String(suena)); oir.textContent = suena ? 'Quitar el sonido' : 'Escuchar cómo suena';
+  if (suena) { await sonido.start(); sonar(true); } else { sonido.calla(); sonido.musica(null, 'concurso'); }
+});
+
 $('juegos').append(...Object.entries(PRUEBAS).map(([k, p]) => h('li', {}, icono(k), h('div', {}, h('strong', {}, p.name), h('p', {}, p.desc)))));
 $('cuadrilla').append(...[[0, 1, 1], [2, 0, 4], [4, 4, 0], [3, 2, 2], [1, 7, 6]].map((a) => avatar(a)));
 act(async () => {
   const { plans, free } = await api('/api/planes');
-  $('gratis').textContent = `Pruébalo gratis con hasta ${free} personas. Paga solo cuando vayas en serio.`;
+  $('gratis').textContent = `Pruébalo gratis con hasta ${free} personas. Los precios son finales, con impuestos incluidos.`;
   $('planes').replaceChildren(...Object.values(plans).map((p) => h('article', {}, h('h3', {}, p.name), h('p', { class: 'precio' }, euros(p.price), h('small', {}, p.per === 'mes' ? ' al mes' : ' por evento')), h('p', {}, p.blurb), h('p', {}, `Hasta ${p.capacity} personas.`))));
 })();

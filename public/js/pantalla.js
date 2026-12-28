@@ -1,23 +1,26 @@
-import { MARCA, REACCIONES, TIPOS } from './catalogo.js';
+import { MARCA, musicaDe, REACCIONES, TIPOS } from './catalogo.js';
 import { app, connect, failPage, h, keepAwake, lastPath, plural, show, vestir } from './comun.js';
 import { ajusta, escena, gente, muro } from './escena.js';
+import { anuncia, cabeza, despide, INVITA, resultado } from './locutor.js';
+import { crearSonido } from './sonido.js';
 
 const code = lastPath().toUpperCase(), quieto = matchMedia('(prefers-reduced-motion: reduce)').matches;
 app.className = 'marco entera';
 keepAwake();
 
-// ---------- sonido (sintetizado, sin ficheros) ----------
-let audio;
-const tone = (f, at = 0, len = 0.12, vol = 0.12, type = 'triangle') => {
-  if (!audio) return;
-  const t = audio.currentTime + at, o = audio.createOscillator(), g = audio.createGain();
-  o.type = type; o.frequency.value = f; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
-  o.connect(g).connect(audio.destination); o.start(t); o.stop(t + len);
-};
-const chime = (...n) => n.forEach((f, i) => tone(f, i * 0.11, 0.35));
-const full = h('button', { class: 'completa', onclick: () => { audio ??= new AudioContext(); audio.resume(); document.documentElement.requestFullscreen?.().catch(() => {}); chime(523, 659, 784); full.hidden = true; } }, 'Pantalla completa y sonido');
+// ---------- sonido ----------
+let envia;
+const sonido = crearSonido({ onChange: () => avisa() });
+// El mando avisa a quien organiza si la tele está muda o no tiene voz en español.
+const avisa = () => { try { envia?.({ t: 'sound', on: sonido.listo, voice: sonido.hayVoz }); } catch { /* se manda al reconectar */ } };
+const tone = sonido.tono, chime = sonido.acorde;
+const full = h('button', { class: 'completa', onclick: () => { document.documentElement.requestFullscreen?.().catch(() => {}); full.hidden = true; sonido.start().then(() => { chime(523, 659, 784); if (antes.phase === 'lobby') sonido.di('¡Bienvenidos!'); }); } }, 'Pantalla completa y sonido');
 document.addEventListener('fullscreenchange', () => { full.hidden = Boolean(document.fullscreenElement); });
 document.body.append(full);
+let invitaciones = 0;
+setInterval(() => { if (antes.phase === 'lobby') sonido.di(INVITA[invitaciones++ % INVITA.length]); }, 90000);
+// En el bingo la música la pone el local; con alguien respondiendo, silencio para que se le oiga.
+const escenaDe = (s) => (s.phase === 'end' ? 'final' : s.phase === 'lobby' ? 'espera' : s.item?.type === 'bingo' || (s.phase === 'open' && s.buzz?.length) ? null : s.overlay || s.phase === 'reveal' || s.item?.type === 'slide' ? 'pausa' : 'duda');
 
 // ---------- confeti y reacciones ----------
 const capa = h('div', { class: 'capa', 'aria-hidden': 'true' });
@@ -47,14 +50,17 @@ document.fonts.ready.then(() => ajusta(app));
 addEventListener('resize', () => ajusta(app));
 let key, wallTimer, notasTimer, photoAt = 0, antes = {};
 connect({ role: 'screen', code }, {
+  alAbrir: (f) => { envia = f; avisa(); },
   state: draw, gone: () => { full.remove(); document.documentElement.removeAttribute('style'); app.className = ''; failPage('No hay ningún concurso con ese código'); },
-  other: (m) => { if (m.t === 'react') reaccion(m.v); if (m.t === 'buzz') { tone(196, 0, .5, .2, 'square'); tone(147, .02, .5, .2, 'square'); } if (m.t === 'line') { chime(659, 784, 988); confeti(50); } },
+  other: (m) => { if (m.t === 'react') reaccion(m.v); if (m.t === 'buzz') { tone(196, 0, .5, .2, 'square'); tone(147, .02, .5, .2, 'square'); } if (m.t === 'line') { chime(659, 784, 988); confeti(50); sonido.di('¡Han cantado línea!'); } },
 });
 function draw(s) {
   document.title = `${s.title} · ${MARCA}`;
   vestir(document.documentElement, s.look);
   if (s.phase === 'ready' || (s.phase === 'open' && antes.phase !== 'open')) capa.querySelectorAll('.papel').forEach((x) => x.remove());
   vivo.count.textContent = s.phase === 'lobby' ? (s.count ? plural(s.count, ...(TIPOS[s.kind] || TIPOS.bar).gente) : 'Esperando a la primera persona') : `${s.answered} de ${s.count}`;
+  sonido.conf(s.sound);
+  sonido.musica(escenaDe(s), musicaDe(s.sound, s.look));
   if (s.people) {
     // Solo entran los nuevos: así cada avatar aparece con su salto y los demás no parpadean.
     const ids = JSON.stringify(s.people), viejos = vivo.people.dataset.n | 0;
@@ -79,10 +85,13 @@ function draw(s) {
     notas.scrollTo({ left: notas.scrollLeft + paso > notas.scrollWidth - 8 ? 0 : notas.scrollLeft + paso, behavior: quieto ? 'auto' : 'smooth' });
   }, 7000);
   if (antes.phase !== s.phase || antes.item !== s.item?.id) {
-    if (s.phase === 'ready') chime(392, 523);
-    if (s.phase === 'open' && antes.phase) tone(784, 0, .25);
-    if (s.phase === 'reveal') { chime(523, 659, 784); if (s.bingo || s.winner) confeti(70); }
-    if (s.phase === 'end') { chime(523, 659, 784, 1047); confeti(160); }
+    if (s.phase === 'ready') { chime(392, 523); sonido.di(anuncia(s)); }
+    if (s.phase === 'open' && antes.phase) { tone(784, 0, .25); if (s.item.type === 'slide') sonido.di(s.item.text); }
+    if (s.phase === 'reveal') { chime(523, 659, 784); sonido.di(resultado(s)); if (s.bingo || s.winner) confeti(70); }
+    if (s.phase === 'end') { sonido.redoble(); setTimeout(() => { chime(523, 659, 784, 1047); confeti(160); }, 1200); setTimeout(() => sonido.di(despide(s)), 1500); }
+    if (s.phase === 'lobby') sonido.calla();
   } else if (antes.drawn !== s.drawn) tone(660);
-  antes = { phase: s.phase, item: s.item?.id, drawn: s.drawn };
+  else if (s.phase === 'open' && s.buzz?.length && s.buzz[0].name !== antes.buzz) sonido.di(`Responde ${s.buzz[0].name}.`);
+  if (s.overlay === 'ranking' && antes.overlay !== 'ranking' && s.phase !== 'end') sonido.di(cabeza(s));
+  antes = { phase: s.phase, item: s.item?.id, drawn: s.drawn, buzz: s.buzz?.[0]?.name, overlay: s.overlay };
 }

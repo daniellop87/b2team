@@ -13,12 +13,16 @@ npm start
 
 Abre `http://localhost:3000`. Para probar con móviles de verdad en la misma wifi, entra desde el ordenador con su IP (`http://192.168.x.x:3000`) en vez de `localhost`: el QR lleva la dirección con la que tú has entrado.
 
+Para abrirlo al público y cobrar, sigue [PUBLICAR.md](PUBLICAR.md).
+
 ## Páginas
 
 | Ruta | Quién la usa |
 | --- | --- |
 | `/` | Web pública, precios y entrada con código |
 | `/panel` | Eventos y suscripciones de quien organiza |
+| `/cuenta` | Cambiar la contraseña y borrar la cuenta |
+| `/legal/:texto` | Aviso legal, privacidad, cookies y condiciones (`server/legal.js`) |
 | `/evento/:id` | Editor de pruebas, aportaciones de invitados y ajustes |
 | `/directo/:id` | Mando para llevar el concurso, pensado para el móvil |
 | `/pantalla/:codigo` | Tele o proyector |
@@ -46,6 +50,12 @@ Cada evento tiene estilo, color principal, logotipo y mensaje de bienvenida, y s
 
 La pantalla grande, la vista previa del editor y la demostración de la portada son el mismo componente (`public/js/escena.js`).
 
+## Sonido
+
+La pantalla genera su propia música con Web Audio (`public/js/sonido.js`): cuatro estilos, con capas distintas para la espera, la pregunta, las pausas y el final. No hay ficheros ni canciones de terceros. Se calla en el bingo y cuando alguien responde al pulsador.
+
+El presentador usa las voces en español del navegador que proyecta; las frases están en `public/js/locutor.js`. Si hay voz, la cuenta atrás se alarga lo justo para que lea la pregunta. La música, la voz y el volumen se manejan desde el mando, que avisa si la pantalla está sin sonido o sin voces.
+
 ## Configuración
 
 Variables de entorno, todas opcionales:
@@ -58,12 +68,16 @@ Variables de entorno, todas opcionales:
 | `INTRO_MS` | Cuenta atrás antes de cada prueba, en milisegundos (4000; 0 la quita) |
 | `TRUST_PROXY` | `1` si hay un proxy inverso delante (Caddy, nginx). Tiene que dejar pasar WebSocket en `/ws` |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Activan los cobros |
+| `SMTP_URL`, `CORREO_DE` | Envían los enlaces para recuperar la contraseña. Necesitan también `BASE_URL` |
+| `LEGAL_NOMBRE`, `LEGAL_NIF`, `LEGAL_DIRECCION`, `LEGAL_CORREO`, `LEGAL_ALOJAMIENTO` | Datos del titular en los textos legales |
+
+`npm run comprobar` dice qué falta para abrir al público.
 
 ## Cobros
 
 Precios y aforos están en `server/plans.js`. Sin las claves de Stripe todo funciona, pero nadie puede pasar del aforo gratuito pagando en la web.
 
-Para activarlos, crea en Stripe un webhook a `https://tu-dominio/api/stripe` con estos eventos: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `customer.subscription.updated` y `customer.subscription.deleted`. Activa también el portal de clientes, para que puedan cancelar.
+Para activarlos, crea en Stripe un webhook a `https://tu-dominio/api/stripe` con estos eventos: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `customer.subscription.created`, `customer.subscription.updated` y `customer.subscription.deleted`. Activa también el portal de clientes, para que puedan cancelar.
 
 Para vender por transferencia o ayudar a un cliente:
 
@@ -84,7 +98,8 @@ La primera activa una suscripción (`quitar` la retira), la segunda sube el afor
 ## Límites conocidos
 
 - Un solo proceso: las salas en directo viven en memoria, con copia en disco para sobrevivir a un reinicio.
-- No envía correos. Las contraseñas olvidadas se cambian con `npm run admin -- clave`.
+- El presentador depende de las voces del equipo que proyecta.
+- El único correo que envía es el de recuperar la contraseña.
 
 ## Tests
 

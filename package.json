@@ -11,7 +11,11 @@
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "test": "node --test --test-force-exit test/*.test.js",
-    "admin": "node scripts/admin.js"
+    "admin": "node scripts/admin.js",
+    "copia": "node scripts/copia.js",
+    "recuperar": "node scripts/recuperar.js",
+    "repasar": "node scripts/repasar.js",
+    "comprobar": "node scripts/comprobar.js"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^6.0.1",
@@ -19,6 +23,7 @@
     "@fontsource/bowlby-one": "^6.0.0",
     "@fontsource/shrikhand": "^6.0.0",
     "express": "^5.3.0",
+    "nodemailer": "^11.4.1",
     "qrcode": "^1.5.4",
     "ws": "^8.23.4"
   }

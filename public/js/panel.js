@@ -36,7 +36,7 @@ const lista = events.length > 0 && h('section', { class: 'pila' }, h('h1', {}, '
   h('strong', {}, e.title), h('span', {}, `${TIPOS[e.kind].short}, ${plural(e.items, 'prueba', 'pruebas')}, hasta ${e.capacity} personas`),
   h('span', { class: 'fila' }, h('span', { class: `estado ${e.phase}` }, PHASES[e.phase]), e.pending > 0 && h('span', { class: 'estado ojo' }, `${plural(e.pending, 'aportación', 'aportaciones')} por revisar`)))))));
 show(
-  h('header', { class: 'cabecera' }, logo('/'), h('div', { class: 'fila' }, h('span', {}, me.name), h('button', { class: 'btn chico', onclick: act(async () => { await api('/api/salir', {}); location.href = '/'; }) }, 'Salir'))),
+  h('header', { class: 'cabecera' }, logo('/'), h('div', { class: 'fila' }, h('a', { href: '/cuenta' }, 'Mi cuenta'), h('button', { class: 'btn chico', onclick: act(async () => { await api('/api/salir', {}); location.href = '/'; }) }, 'Salir'))),
   q.get('pago') === 'ok' && h('p', { class: 'nota' }, 'Pago recibido. El plan se activa en unos segundos.'),
   lista || h('h1', { class: 'hola' }, `Hola, ${me.name}`), nuevo,
   h('section', { class: 'tarjeta pila' }, h('h2', {}, 'Suscripciones'), h('p', { class: 'suave' }, 'Para quien hace esto cada semana. Si es un evento suelto, se paga desde el propio evento.'),

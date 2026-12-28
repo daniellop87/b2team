@@ -59,3 +59,4 @@ textarea { resize: vertical; line-height: 1.4; }
 .rombo { --a: 96px; position: relative; width: var(--a); height: var(--a); flex: none; } .rombo span { position: absolute; inset: 0; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); background: color-mix(in srgb, var(--texto) 18%, var(--fondo)); overflow: hidden; } .rombo i { position: absolute; inset: 0; background: var(--acento); } .rombo b { position: absolute; inset: 0; display: grid; place-items: center; font-size: calc(var(--a) * .36); font-weight: 900; font-variant-numeric: tabular-nums; color: var(--texto); } .rombo b.lleno { color: var(--sobre-acento); }
 .rombo.apura { animation: late 1s infinite; } @keyframes late { 50% { transform: scale(1.09); } }
 @media (prefers-reduced-motion: reduce) { *:not(.descubre), ::before, ::after { animation: none !important; transition: none !important; } }
+.letrapequena { font-size: .9rem; text-align: center; }

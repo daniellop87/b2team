@@ -1,7 +1,8 @@
-import { contraste, HEX, MARCA, MAX_EQUIPOS, MAX_NOMBRE_EQUIPO, number, PRUEBAS, TEMAS, TIPOS } from './catalogo.js';
+import { contraste, HEX, MARCA, MAX_EQUIPOS, MAX_NOMBRE_EQUIPO, MUSICAS, musicaDe, number, PRUEBAS, TEMAS, TIPOS } from './catalogo.js';
 import { act, api, app, conFoco, confirmar, euros, failPage, h, lastPath, LETTERS, num, plural, show, shrink, toast, vestir } from './comun.js';
 import { ajusta, marco } from './escena.js';
 import { icono, logo } from './marca.js';
+import { crearSonido } from './sonido.js';
 
 const id = lastPath(), url = `/api/eventos/${id}`;
 const NEW = {
@@ -10,7 +11,7 @@ const NEW = {
 };
 const LIMITE = { quiz: [2, 4], poll: [2, 4], orden: [3, 5] };
 app.className = 'ancho';
-let ev, pricing, packs, tab = 'pruebas', openItem = null, dirty = false, saving = null, saveTimer, resuelta = false, autoTocado = false, avisado = false;
+let ev, pricing, packs, tab = 'pruebas', openItem = null, dirty = false, saving = null, saveTimer, resuelta = false, autoTocado = false, sonidoTocado = false, avisado = false;
 const ventana = Math.random().toString(36).slice(2, 14);
 const status = h('span', { class: 'suave', role: 'status' }, 'Todo guardado');
 const body = h('div', { class: 'pila' }), tabs = h('nav', { class: 'pestanas', 'aria-label': 'Secciones' }), vista = h('div', { class: 'vista' });
@@ -27,15 +28,16 @@ async function save() {
   if (!dirty) return;
   dirty = false;
   saving = (async () => {
-    const sent = [...ev.items];
+    const sent = [...ev.items], tocado = [autoTocado, sonidoTocado];
+    autoTocado = sonidoTocado = false;
     try {
-      // El modo automático también se cambia desde el mando: solo se manda si se ha tocado aquí.
-      const { issues, rev } = await api(url, { title: ev.title, config: { ...ev.config, auto: autoTocado ? ev.config.auto : undefined }, items: sent, tab: ventana, rev: ev.rev }, 'PUT');
+      // El modo automático y el sonido también se cambian desde el mando: solo se mandan si se han tocado aquí.
+      const { issues, rev } = await api(url, { title: ev.title, config: { ...ev.config, auto: tocado[0] ? ev.config.auto : undefined, sound: tocado[1] ? ev.config.sound : undefined }, items: sent, tab: ventana, rev: ev.rev }, 'PUT');
       ev.rev = rev; avisado = false;
       sent.forEach((it, i) => { it.issue = issues[i]; const el = document.getElementById(`falta-${key(it)}`); if (el) { el.textContent = it.issue || ''; el.hidden = !it.issue; } });
       if (!dirty) status.textContent = 'Todo guardado';
     } catch (e) {
-      dirty = true; status.textContent = 'Sin guardar';
+      dirty = true; status.textContent = 'Sin guardar'; autoTocado ||= tocado[0]; sonidoTocado ||= tocado[1];
       if (!avisado) toast(e.message);
       if (!e.status || e.status >= 500) { avisado = true; status.textContent = 'Sin guardar. Reintentando…'; clearTimeout(saveTimer); saveTimer = setTimeout(save, 5000); }
     }
@@ -191,6 +193,23 @@ function drawContribs() {
 }
 
 // ---------- ajustes ----------
+const prueba = crearSonido();
+let sonando = false, finPrueba;
+function sonidoCaja() {
+  const c = ev.config.sound, set = (k, v) => { c[k] = v; sonidoTocado = true; touch(); if (sonando) escucha(); };
+  const caja = (k, l, d) => h('label', { class: 'casilla' }, h('input', { type: 'checkbox', checked: c[k], onchange: (e) => set(k, e.target.checked) }), h('span', {}, l, h('small', {}, d)));
+  const nota = h('p', { class: 'suave', role: 'status' }), boton = h('button', { type: 'button', class: 'btn', onclick: () => { if (sonando) para(); else escucha(true); } }, 'Escuchar una muestra');
+  const para = () => { clearTimeout(finPrueba); sonando = false; prueba.calla(); prueba.musica(null, 'concurso'); boton.textContent = 'Escuchar una muestra'; };
+  const escucha = async (habla) => {
+    sonando = true; boton.textContent = 'Parar'; prueba.conf(c); prueba.musica('espera', musicaDe(c, ev.config.look)); await prueba.start();
+    if (habla && c.voice) nota.textContent = prueba.di(`Bienvenidos a ${ev.title}. ¿Listos para jugar?`) ? '' : 'Este equipo no tiene voces en español. Comprueba el ordenador que conectes a la tele.';
+    clearTimeout(finPrueba); finPrueba = setTimeout(para, 25000);
+  };
+  return h('fieldset', { class: 'tarjeta pila', disabled: locked() }, h('h2', {}, 'Sonido'),
+    caja('music', 'Música de fondo', 'Se calla en el bingo y cuando alguien responde en voz alta.'),
+    h('label', { class: 'campo' }, 'Estilo de música', h('select', { onchange: (e) => set('style', e.target.value || null) }, h('option', { value: '', selected: !c.style }, `Según el diseño (${MUSICAS[musicaDe(null, ev.config.look)].toLowerCase()})`), Object.entries(MUSICAS).map(([k, n]) => h('option', { value: k, selected: c.style === k }, n)))),
+    caja('voice', 'Presentador con voz', 'Lee las preguntas y anuncia los resultados. La voz la pone el ordenador de la pantalla.'), h('div', { class: 'fila' }, boton), nota);
+}
 function drawSettings() {
   const notaEquipos = h('span', { class: 'error', role: 'status' }), avisoEquipos = () => {
     const t = ev.config.teams;
@@ -203,6 +222,7 @@ function drawSettings() {
       h('label', { class: 'campo' }, 'Equipos', h('small', {}, 'Uno por línea. Déjalo vacío para jugar cada uno por su cuenta. Gana el equipo con mejor media.'),
         h('textarea', { rows: 4, value: ev.config.teams.join('\n'), placeholder: 'Mesa 1\nMesa 2', oninput: (e) => { ev.config.teams = e.target.value.split('\n').map((t) => t.trim()).filter(Boolean); touch(); avisoEquipos(); } }), notaEquipos),
       h('label', { class: 'casilla' }, h('input', { type: 'checkbox', checked: ev.config.auto, onchange: (e) => { ev.config.auto = e.target.checked; autoTocado = true; touch(); } }), h('span', {}, 'Modo automático', h('small', {}, 'Las pruebas pasan solas. También se cambia desde el mando.')))),
+    sonidoCaja(),
     h('div', { class: 'tarjeta pila' }, h('h2', {}, 'Este evento'), h('div', { class: 'fila' },
       h('button', { class: 'btn', onclick: act(async () => { await save(); location.href = `/evento/${(await api(`${url}/duplicar`, {})).id}`; }) }, 'Duplicar'),
       h('a', { class: 'btn', href: `${url}/resultados.csv` }, 'Descargar resultados'),
@@ -213,9 +233,9 @@ function drawSettings() {
 async function refresca() {
   if (!ev || document.hidden) return;
   try {
-    const n = await api(url), firma = (x) => JSON.stringify([x.contribs, x.phase]);
-    if (firma(n) === firma(ev) || (body.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) return;
-    ev.contribs = n.contribs; ev.phase = n.phase; draw();
+    const n = await api(url), firma = (x) => JSON.stringify([x.contribs, x.phase, x.config.auto, x.config.sound]);
+    if (dirty || saving || firma(n) === firma(ev) || (body.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) return;
+    ev.contribs = n.contribs; ev.phase = n.phase; ev.config.auto = n.config.auto; ev.config.sound = n.config.sound; draw();
   } catch { /* ya se verá en la próxima */ }
 }
 document.addEventListener('visibilitychange', refresca);

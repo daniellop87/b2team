@@ -20,6 +20,16 @@ const MAIN = 'fuerte grande';
 const auto = h('input', { type: 'checkbox', role: 'switch', onchange: () => cmd('auto', { v: auto.checked })() });
 const autoBox = h('label', { class: 'auto' }, h('span', {}, h('strong', {}, 'Modo automático'), h('small', {}, 'Las pruebas pasan solas. El bingo y el pulsador te esperan.')), auto);
 
+const interruptor = (k) => h('input', { type: 'checkbox', role: 'switch', onchange: (e) => cmd('sound', { v: { [k]: e.target.checked } })() });
+const musica = interruptor('music'), voz = interruptor('voice'), volumen = h('input', { type: 'range', min: 0, max: 10, step: 1, 'aria-label': 'Volumen', onchange: () => cmd('sound', { v: { volume: Number(volumen.value) } })() });
+const avisoSonido = h('p', { class: 'ojo', role: 'status', hidden: true });
+const sonidoBox = h('section', { class: 'sonido' }, h('label', { class: 'auto' }, h('span', {}, h('strong', {}, 'Música')), musica), h('label', { class: 'auto' }, h('span', {}, h('strong', {}, 'Presentador'), h('small', {}, 'Lee las preguntas y los resultados')), voz), h('label', { class: 'auto' }, h('strong', {}, 'Volumen'), volumen));
+function pintaSonido() {
+  musica.checked = s.sound.music; voz.checked = s.sound.voice; if (document.activeElement !== volumen) volumen.value = s.sound.volume;
+  const t = !s.tele.n ? 'La pantalla grande no está abierta.' : !s.tele.on && (s.sound.music || s.sound.voice) ? 'La pantalla no tiene sonido todavía: pulsa en ella «Pantalla completa y sonido».' : s.tele.on && s.sound.voice && !s.tele.voice ? 'Ese equipo no tiene voces en español, así que no habrá presentador. En Windows, prueba a abrir la pantalla con Edge.' : '';
+  avisoSonido.textContent = t; avisoSonido.hidden = !t || s.phase === 'end';
+}
+
 // Mando de presentaciones y teclado: avanzar con la flecha derecha o Av Pág.
 addEventListener('keydown', (e) => {
   if (!['ArrowRight', 'PageDown'].includes(e.code) || e.repeat || s?.phase === 'end') return;
@@ -83,8 +93,8 @@ async function saltarA(e, item) {
 }
 function draw() {
   document.title = `${s.title} · Mando · ${MARCA}`;
-  if (!bar.isConnected) show(cab, info, autoBox, saltar, people, bar);
-  auto.checked = s.auto;
+  if (!bar.isConnected) show(cab, avisoSonido, info, autoBox, sonidoBox, saltar, people, bar);
+  auto.checked = s.auto; pintaSonido();
   const ck = [s.title, s.item?.id, s.deadline, s.phase].join();
   if (ck !== cabKey) {
     cabKey = ck;

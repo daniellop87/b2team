@@ -50,6 +50,12 @@ const MIGRATIONS = [
    ALTER TABLE players ADD COLUMN streak INTEGER NOT NULL DEFAULT 0;
    UPDATE events SET kind='boda' WHERE kind='fiesta';`,
   "ALTER TABLE events ADD COLUMN rev TEXT NOT NULL DEFAULT ''",
+  `ALTER TABLE users ADD COLUMN terms INTEGER;
+   CREATE TABLE resets (
+     token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL);
+   CREATE TABLE checkouts (
+     id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     plan TEXT NOT NULL, event_id TEXT, created INTEGER NOT NULL);`,
 ];
 db.exec('CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)');
 for (let v = db.prepare('SELECT MAX(version) v FROM schema_version').get().v ?? 0; v < MIGRATIONS.length; v++) {

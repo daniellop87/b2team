@@ -46,7 +46,7 @@ before(async () => {
   ({ template } = await import('../server/templates.js'));
   if (!server.listening) await new Promise((r) => server.once('listening', r));
   base = `http://localhost:${server.address().port}`;
-  const r = await call('POST', '/api/registro', { email: 'a@ejemplo.es', name: 'Ana', password: 'contraseña1' });
+  const r = await call('POST', '/api/registro', { email: 'a@ejemplo.es', name: 'Ana', password: 'contraseña1', terms: true });
   assert.equal(r.status, 200);
   cookie = r.headers.get('set-cookie').split(';')[0];
 });
@@ -306,7 +306,7 @@ test('plantillas y biblioteca: todo lo que no es ejemplo se puede jugar', async 
 
 test('un usuario no accede a eventos de otro, ni se acepta otro origen', async () => {
   const ev = await newEvent('bar'), mine = cookie;
-  cookie = (await call('POST', '/api/registro', { email: 'b@ejemplo.es', name: 'B', password: 'contraseña2' })).headers.get('set-cookie').split(';')[0];
+  cookie = (await call('POST', '/api/registro', { email: 'b@ejemplo.es', name: 'B', password: 'contraseña2', terms: true })).headers.get('set-cookie').split(';')[0];
   assert.equal((await call('GET', `/api/eventos/${ev.id}`)).status, 404);
   const h = await socket({ role: 'host', id: ev.id });
   await until(() => h.gone, 'rechazo');
@@ -322,7 +322,7 @@ test('Stripe: firma obligatoria, y el pago sube el aforo', async () => {
     return (await fetch(`${base}/api/stripe`, { method: 'POST', headers: { 'stripe-signature': `t=${t},v1=${v1}` }, body: raw })).status;
   };
   const cap = async () => (await call('GET', `/api/eventos/${ev.id}`)).body.capacity;
-  const paid = { payment_status: 'paid', customer: 'cus_1', metadata: { user_id: uid, plan: 'fiesta', event_id: ev.id } };
+  const paid = { id: 'cs_1', payment_status: 'paid', customer: 'cus_1', metadata: { user_id: uid, plan: 'fiesta', event_id: ev.id } };
   assert.equal(await hook('checkout.session.completed', paid, 1, 'otra'), 400);
   assert.equal(await cap(), 10);
   assert.equal(await hook('checkout.session.completed', paid, 1), 200);

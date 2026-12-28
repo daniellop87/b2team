@@ -1,0 +1,8 @@
+node_modules
+data
+copias
+.git
+.github
+test
+ajustes.txt
+.env*

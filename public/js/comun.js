@@ -1,4 +1,7 @@
 import { TEMAS, variables } from './catalogo.js';
+import { num, plural } from './texto.js';
+
+export { num, plural };
 
 export function h(tag, props, ...kids) {
   const el = document.createElement(tag);
@@ -17,8 +20,6 @@ export const app = document.getElementById('app');
 export const show = (...kids) => app.replaceChildren(...kids.flat(4).filter(Boolean));
 export const lastPath = () => decodeURIComponent(location.pathname.split('/').filter(Boolean).pop() || '');
 export const LETTERS = ['A', 'B', 'C', 'D', 'E'];
-export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-export const num = (n) => Number(n).toLocaleString('es-ES', { maximumFractionDigits: 6 });
 // Redibuja sin que quien usa el teclado pierda el sitio: devuelve el foco al mismo control, aunque sea un nodo nuevo.
 export function conFoco(root, draw, respaldo) {
   const a = document.activeElement;
@@ -87,14 +88,14 @@ export async function shrink(file, { max = 1600, png = false } = {}) {
 
 // ---------- tiempo real ----------
 export let clock = 0; // diferencia entre el reloj del servidor y el de este aparato
-export function connect(hello, { state, gone, other }) {
+export function connect(hello, { state, gone, other, alAbrir }) {
   let ws, tries = 0, over = false, timer, last, pending = false;
   const offline = h('div', { class: 'sinred', role: 'status', hidden: true }, 'Sin conexión. Reconectando…');
   document.body.append(offline);
   const open = () => {
     clearTimeout(timer);
     ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', ...hello }));
+    ws.onopen = () => { ws.send(JSON.stringify({ t: 'hello', ...hello })); alAbrir?.((m) => ws.send(JSON.stringify(m))); };
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data);
       if (m.t === 'state') {

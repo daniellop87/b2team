@@ -6,14 +6,16 @@ import express from 'express';
 import QRCode from 'qrcode';
 import { WebSocketServer } from 'ws';
 import { all, get, id, MEDIA_DIR, roomCode, run, tx } from './db.js';
-import { checkPassword, endSession, hashPassword, limiter, startSession, userOf } from './auth.js';
+import { checkPassword, endSession, hashPassword, limiter, newReset, setPassword, startSession, useReset, userOf } from './auth.js';
+import { correoClave, correoOn } from './correo.js';
+import { esc, LEGAL, legalOk, paginaLegal } from './legal.js';
 import { cleanAvatar, cleanConfig, cleanItem, issue, str } from './items.js';
 import { MARCA, TIPOS } from '../public/js/catalogo.js';
 import { zip } from './zip.js';
 import { dropRoom, freshState, getRoom } from './live.js';
-import { MEDIA_RE, releaseMedia, saveImage } from './media.js';
-import { activeSub, capacityOf, checkout, handleHook, paymentsOn, portal, verify } from './pay.js';
-import { FREE_CAPACITY, PLANS } from './plans.js';
+import { MEDIA_RE, releaseMedia, saveImage, sweepMedia } from './media.js';
+import { activeSub, capacityOf, checkout, closeCheckouts, enCola, handleHook, paymentsOn, portal, verify } from './pay.js';
+import { ACTIVE, FREE_CAPACITY, PLANS } from './plans.js';
 import { PACKS, template } from './templates.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -37,8 +39,11 @@ app.use((req, res, next) => {
     'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
   });
+  if (req.secure) res.set('Strict-Transport-Security', 'max-age=31536000');
   next();
 });
+
+app.get('/salud', (_req, res) => { get('SELECT 1 x'); res.json({ ok: true }); });
 
 // Stripe firma el cuerpo tal cual llega: va antes del parser JSON.
 app.post('/api/stripe', express.raw({ type: '*/*', limit: '1mb' }), (req, res) => {
@@ -59,20 +64,21 @@ const owned = (req, _res, next) => {
 };
 
 // ---------- cuentas ----------
-const loginLimit = limiter(20, 15 * 60e3), signupLimit = limiter(20, 60 * 60e3);
+const loginLimit = limiter(20, 15 * 60e3), signupLimit = limiter(20, 60 * 60e3), resetLimit = limiter(10, 60 * 60e3), resetMail = limiter(3, 60 * 60e3);
+const goodPass = (p) => { const pass = String(p || ''); return pass.length < 8 || pass.length > 200 ? fail(400, 'La contraseña necesita al menos 8 caracteres') : pass; };
 const pubUser = (u) => ({ name: u.name, email: u.email, billing: Boolean(u.stripe_customer) && paymentsOn,
   subs: Object.keys(PLANS).filter((p) => PLANS[p].mode === 'subscription' && activeSub(u.id, p)) });
 
 app.post('/api/registro', async (req, res) => {
   if (!signupLimit(req.ip)) fail(429, 'Demasiados intentos. Prueba dentro de un rato.');
-  const email = str(req.body.email, 200).toLowerCase(), name = str(req.body.name, 80), pass = String(req.body.password || '');
+  const email = str(req.body.email, 200).toLowerCase(), name = str(req.body.name, 80), pass = goodPass(req.body.password);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail(400, 'Revisa el correo');
   if (!name) fail(400, 'Escribe un nombre');
-  if (pass.length < 8 || pass.length > 200) fail(400, 'La contraseña necesita al menos 8 caracteres');
+  if (req.body.terms !== true) fail(400, 'Acepta las condiciones para crear la cuenta');
   const hash = await hashPassword(pass);
   if (get('SELECT 1 x FROM users WHERE email=?', email)) fail(409, 'Ya hay una cuenta con ese correo. Entra con ella.');
   const uid = id();
-  run('INSERT INTO users (id, email, name, pass, created) VALUES (?,?,?,?,?)', uid, email, name, hash, Date.now());
+  run('INSERT INTO users (id, email, name, pass, created, terms) VALUES (?,?,?,?,?,?)', uid, email, name, hash, Date.now(), Date.now());
   startSession(res, uid, req.secure);
   res.json({ ok: true });
 });
@@ -84,9 +90,50 @@ app.post('/api/entrar', async (req, res) => {
   startSession(res, u.id, req.secure);
   res.json({ ok: true });
 });
+app.post('/api/olvido', (req, res) => {
+  if (!correoOn) fail(503, 'Ahora mismo no podemos mandar correos. Escríbenos y te ayudamos.');
+  if (!resetLimit(req.ip)) fail(429, 'Demasiados intentos. Prueba dentro de un rato.');
+  const email = str(req.body.email, 200).toLowerCase(), u = get('SELECT id, email FROM users WHERE email=?', email);
+  // La respuesta es siempre la misma y no espera al envío: no revela si el correo tiene cuenta.
+  if (u && resetMail(u.id)) correoClave(u.email, newReset(u.id)).catch((e) => console.error('Correo:', e.message));
+  res.json({ ok: true });
+});
+app.post('/api/clave', async (req, res) => {
+  if (!resetLimit(req.ip)) fail(429, 'Demasiados intentos. Prueba dentro de un rato.');
+  const pass = goodPass(req.body.password), uid = useReset(req.body.token) || fail(400, 'Ese enlace ha caducado o ya se ha usado. Pide otro.');
+  await setPassword(uid, pass);
+  startSession(res, uid, req.secure);
+  res.json({ ok: true });
+});
+// Antes de borrar algo que se puede estar pagando en otra pestaña, se cierra ese pago.
+const sinPagosAMedias = async (userId, test) => {
+  const r = await enCola(userId, () => closeCheckouts(userId, test));
+  if (r === 'pendiente') fail(409, 'Hay un pago en marcha. Espera a que se confirme.');
+  if (r === 'pagado') fail(409, 'Se acaba de confirmar un pago. Recarga la página y revísalo antes de borrar.');
+};
+const confirmPass = async (req) => {
+  if (!loginLimit(`cuenta|${req.user.id}`)) fail(429, 'Demasiados intentos. Prueba dentro de un rato.');
+  if (!(await checkPassword(String(req.body.password || '').slice(0, 200), req.user.pass))) fail(403, 'Esa no es tu contraseña actual');
+};
+app.post('/api/cuenta/clave', auth, async (req, res) => {
+  const nueva = goodPass(req.body.nueva);
+  await confirmPass(req);
+  await setPassword(req.user.id, nueva);
+  startSession(res, req.user.id, req.secure);
+  res.json({ ok: true });
+});
+app.post('/api/cuenta/borrar', auth, async (req, res) => {
+  await confirmPass(req);
+  await sinPagosAMedias(req.user.id);
+  // Las de Stripe se seguirían cobrando sin cuenta desde la que cancelarlas.
+  if (get(`SELECT 1 x FROM subs WHERE user_id=? AND id NOT LIKE 'manual_%' AND status IN (${ACTIVE.map(() => '?').join(',')})`, req.user.id, ...ACTIVE)) fail(409, 'Cancela antes tu suscripción desde el panel, para que no se te siga cobrando. Podrás borrar la cuenta cuando termine el mes pagado.');
+  for (const ev of all('SELECT * FROM events WHERE user_id=?', req.user.id)) deleteEvent(ev);
+  run('DELETE FROM users WHERE id=?', req.user.id);
+  res.clearCookie('sid').json({ ok: true });
+});
 app.post('/api/salir', (req, res) => { endSession(req, res); res.json({ ok: true }); });
 app.get('/api/yo', auth, (req, res) => res.json(pubUser(req.user)));
-app.get('/api/planes', (_req, res) => res.json({ plans: PLANS, free: FREE_CAPACITY, paymentsOn }));
+app.get('/api/planes', (_req, res) => res.json({ plans: PLANS, free: FREE_CAPACITY, paymentsOn, correoOn }));
 
 // ---------- eventos ----------
 const itemsOf = (evId) => all('SELECT * FROM items WHERE event_id=? ORDER BY pos', evId).map((i) => ({ id: i.id, type: i.type, data: JSON.parse(i.data) }));
@@ -138,13 +185,13 @@ app.put('/api/eventos/:id', auth, owned, (req, res) => {
 });
 app.post('/api/eventos/:id/duplicar', auth, owned, (req, res) => res.json({
   id: createEvent(req.user.id, req.ev.kind, `${req.ev.title} (copia)`.slice(0, 80), JSON.parse(req.ev.config), itemsOf(req.ev.id).map((i) => ({ type: i.type, ...i.data }))) }));
-app.delete('/api/eventos/:id', auth, owned, (req, res) => {
-  const media = [...itemsOf(req.ev.id).map((i) => i.data.image), ...contribsOf(req.ev.id).map((c) => c.image), JSON.parse(req.ev.config).look?.logo];
-  dropRoom(req.ev.id);
-  run('DELETE FROM events WHERE id=?', req.ev.id);
+function deleteEvent(ev) {
+  const media = [...itemsOf(ev.id).map((i) => i.data.image), ...contribsOf(ev.id).map((c) => c.image), JSON.parse(ev.config).look?.logo];
+  dropRoom(ev.id);
+  run('DELETE FROM events WHERE id=?', ev.id);
   media.forEach(releaseMedia);
-  res.json({ ok: true });
-});
+}
+app.delete('/api/eventos/:id', auth, owned, async (req, res) => { await sinPagosAMedias(req.user.id, (c) => c.event_id === req.ev.id); deleteEvent(req.ev); res.json({ ok: true }); });
 app.post('/api/eventos/:id/foto', auth, owned, (req, res) => {
   const image = saveImage(req.body.photo) || fail(400, 'No hemos podido leer esa imagen. Usa JPG, PNG o WebP.');
   res.json({ image });
@@ -178,9 +225,15 @@ app.post('/api/pagar', auth, async (req, res) => {
   const plan = Object.hasOwn(PLANS, req.body.plan) ? PLANS[req.body.plan] : fail(400, 'Ese plan no existe');
   const ev = req.body.event ? get('SELECT * FROM events WHERE id=? AND user_id=?', String(req.body.event), req.user.id) : null;
   if (plan.mode === 'payment' && !ev) fail(400, 'Elige para qué evento es');
-  if (plan.mode === 'payment' && ev.capacity >= plan.capacity) fail(409, 'Este evento ya tiene ese plan');
-  if (plan.mode === 'subscription' && activeSub(req.user.id, req.body.plan)) fail(409, 'Ya tienes esa suscripción');
-  res.json({ url: await checkout(req.user, req.body.plan, ev, baseUrl(req)) });
+  const url = await enCola(req.user.id, async () => {
+    const r = await closeCheckouts(req.user.id, (c) => (plan.mode === 'payment' ? c.event_id === ev.id : c.plan === req.body.plan));
+    if (r === 'pendiente') fail(409, 'Ya hay un pago en marcha para esto. Te avisará Stripe cuando se confirme.');
+    if (r === 'pagado') fail(409, 'Ese pago ya está hecho. Recarga la página.');
+    if (plan.mode === 'payment' && (get('SELECT capacity FROM events WHERE id=?', ev.id)?.capacity ?? Infinity) >= plan.capacity) fail(409, 'Este evento ya tiene ese plan');
+    if (plan.mode === 'subscription' && activeSub(req.user.id, req.body.plan)) fail(409, 'Ya tienes esa suscripción');
+    return checkout(req.user, req.body.plan, plan.mode === 'payment' ? ev : null, baseUrl(req));
+  });
+  res.json({ url });
 });
 app.post('/api/facturacion', auth, async (req, res) => {
   if (!paymentsOn || !req.user.stripe_customer) fail(400, 'Todavía no tienes pagos');
@@ -241,8 +294,11 @@ for (const pkg of ['@fontsource-variable/archivo', '@fontsource-variable/bodoni-
   app.use('/fuentes', express.static(path.join(ROOT, 'node_modules', pkg, 'files'), { immutable: true, maxAge: '365d' }));
 app.use(express.static(PUBLIC, { index: false }));
 const page = (file) => (_req, res) => res.sendFile(path.join(PUBLIC, file));
-app.get('/', page('index.html'));
-for (const [route, file] of [['/entrar', 'entrar'], ['/panel', 'panel'], ['/evento/:id', 'evento'], ['/directo/:id', 'directo'],
+const portada = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
+app.get('/', (req, res) => res.type('html').send(portada.replaceAll('__BASE__', esc(baseUrl(req)))));
+app.get('/robots.txt', (_req, res) => res.type('text').send('User-agent: *\nAllow: /$\nAllow: /legal/\nAllow: /css/\nAllow: /js/\nAllow: /fuentes/\nAllow: /og.png\nDisallow: /\n'));
+app.get('/legal/:doc', (req, res) => (Object.hasOwn(LEGAL, req.params.doc) ? res.type('html').send(paginaLegal(req.params.doc)) : fail(404, 'Esta página no existe')));
+for (const [route, file] of [['/entrar', 'entrar'], ['/panel', 'panel'], ['/cuenta', 'cuenta'], ['/evento/:id', 'evento'], ['/directo/:id', 'directo'],
   ['/pantalla/:code', 'pantalla'], ['/j/:code', 'jugar'], ['/aportar/:token', 'aportar'], ['/cartel/:id', 'cartel']]) app.get(route, page(`${file}.html`));
 
 app.use((req) => fail(404, 'Esta página no existe'));
@@ -251,7 +307,7 @@ app.use((err, req, res, _next) => {
   if (status >= 500 && !(err instanceof Fail)) console.error(err);
   const msg = err instanceof Fail ? err.message : status === 413 ? 'La foto pesa demasiado' : status < 500 ? 'Petición no válida' : 'Algo ha fallado. Prueba otra vez.';
   if (req.path.startsWith('/api')) return res.status(status).json({ error: msg });
-  res.status(status).type('text').send(msg);
+  res.status(status).type('html').send(`<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(msg)}</title><link rel="stylesheet" href="/css/base.css"><main class="mensaje"><h1>${esc(msg)}</h1><a class="btn fuerte" href="/">Ir al inicio</a></main></html>`);
 });
 
 // ---------- tiempo real ----------
@@ -291,9 +347,12 @@ function connect(ws, req) {
         sock = { ws, role: m.role, playerId, last: null };
         room = getRoom(ev.id);
         room.attach(sock);
-      } else if (sock.role === 'host' && m.t === 'cmd') room.command(m);
+        // Si se cierra la sesión o cambia la contraseña, el mando abierto con la anterior deja de valer.
+        if (m.role === 'host') ws.vigente = () => userOf(req)?.id === ev.user_id;
+      } else if (sock.role === 'host' && m.t === 'cmd') { if (ws.vigente()) room.command(m); else ws.close(1012, 'sesión cerrada'); }
       else if (sock.role === 'player' && sock.playerId && m.t === 'answer') { const text = room.answer(sock.playerId, m); if (text) ws.send(JSON.stringify({ t: 'toast', text })); }
       else if (sock.role === 'player' && sock.playerId && m.t === 'team') room.setTeam(sock.playerId, m.team);
+      else if (sock.role === 'screen' && m.t === 'sound') room.soundState(sock, m);
       else if (sock.role === 'player' && sock.playerId && m.t === 'buzz') room.buzz(sock.playerId);
       else if (sock.role === 'player' && sock.playerId && m.t === 'react') room.react(sock, m.v);
       else if (sock.role === 'player' && sock.playerId && m.t === 'claim') { const text = room.claim(sock.playerId, m); if (text) ws.send(JSON.stringify({ t: 'toast', text })); }
@@ -301,7 +360,18 @@ function connect(ws, req) {
   });
   ws.on('close', () => { clearInterval(refill); clearTimeout(hello); if (room && !room.dead) room.detach(sock); });
 }
-setInterval(() => { for (const ws of wss.clients) { if (!ws.alive) ws.terminate(); else { ws.alive = false; ws.ping(); } } }, 25000).unref();
+setInterval(() => { for (const ws of wss.clients) { if (!ws.alive) ws.terminate(); else if (ws.vigente && !ws.vigente()) ws.close(1012, 'sesión cerrada'); else { ws.alive = false; ws.ping(); } } }, 25000).unref();
+
+sweepMedia();
+setInterval(() => sweepMedia(), 864e5).unref();
 
 const port = Number(process.env.PORT ?? 3000);
 server.listen(port, () => console.log(`${MARCA} en http://localhost:${server.address().port} · cobros ${paymentsOn ? 'activados' : 'desactivados'}`));
+if (!legalOk) console.warn('Aviso: faltan datos del titular en los textos legales. Ejecuta: npm run comprobar');
+
+// Al actualizar, el servidor se para con aviso: los móviles se reconectan solos y la partida sigue donde estaba.
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => {
+  for (const ws of wss.clients) ws.close(1012, 'reinicio');
+  server.close(); server.closeAllConnections();
+  setTimeout(() => process.exit(0), 300);
+});

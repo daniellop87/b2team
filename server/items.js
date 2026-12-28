@@ -1,4 +1,4 @@
-import { HEX, MAX_EQUIPOS, MAX_NOMBRE_EQUIPO, number, PRUEBAS, TEMAS, TIPOS } from '../public/js/catalogo.js';
+import { HEX, MAX_EQUIPOS, MAX_NOMBRE_EQUIPO, MUSICAS, number, PRUEBAS, TEMAS, TIPOS } from '../public/js/catalogo.js';
 import { MEDIA_RE } from './media.js';
 
 export { number };
@@ -57,9 +57,14 @@ export function cleanLook(raw, kind) {
     welcome: typeof raw.welcome === 'string' ? str(raw.welcome, 90) : TIPOS[kind]?.bienvenida || '',
   };
 }
+export const cleanSound = (raw) => ({
+  music: raw?.music !== false, voice: raw?.voice !== false, volume: int(raw?.volume ?? 7, 0, 10, 7),
+  style: Object.hasOwn(MUSICAS, raw?.style || '') ? raw.style : null, // null: la que toque por el estilo del evento
+});
 export const cleanConfig = (raw, kind) => ({
   teams: [...new Set((Array.isArray(raw?.teams) ? raw.teams : []).map((t) => str(t, MAX_NOMBRE_EQUIPO)).filter(Boolean))].slice(0, MAX_EQUIPOS),
   auto: raw?.auto === true,
+  sound: cleanSound(raw?.sound),
   look: cleanLook(raw?.look, kind),
 });
 export const cleanAvatar = (a) => [0, 1, 2].map((i) => (Number.isInteger(a?.[i]) && a[i] >= 0 && a[i] < 12 ? a[i] : 0));

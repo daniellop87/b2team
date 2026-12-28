@@ -34,6 +34,24 @@ export function endSession(req, res) {
   res.clearCookie('sid');
 }
 
+// Enlace de un solo uso para poner una contraseña nueva.
+export function newReset(userId) {
+  const token = randomBytes(32).toString('hex');
+  run('DELETE FROM resets WHERE user_id=? OR expires<?', userId, Date.now());
+  run('INSERT INTO resets VALUES (?,?,?)', sha(token), userId, Date.now() + 3600e3);
+  return token;
+}
+export function useReset(token) {
+  const r = get('SELECT * FROM resets WHERE token_hash=? AND expires>?', sha(String(token)), Date.now());
+  if (r) run('DELETE FROM resets WHERE user_id=?', r.user_id);
+  return r?.user_id;
+}
+export async function setPassword(userId, pass) {
+  run('UPDATE users SET pass=? WHERE id=?', await hashPassword(pass), userId);
+  run('DELETE FROM auth_sessions WHERE user_id=?', userId);
+  run('DELETE FROM resets WHERE user_id=?', userId);
+}
+
 export function limiter(max, windowMs) {
   const hits = new Map();
   setInterval(() => { const now = Date.now(); for (const [k, h] of hits) if (h.reset < now) hits.delete(k); }, windowMs).unref();

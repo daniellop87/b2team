@@ -1,6 +1,7 @@
 import { createHash, randomInt } from 'node:crypto';
 import { all, get, run, tx } from './db.js';
-import { cleanConfig, issue, number, SCORED, str, BINGO_CELLS, BINGO_COLS, BINGO_ROWS } from './items.js';
+import { lectura } from '../public/js/locutor.js';
+import { cleanConfig, cleanSound, issue, number, SCORED, str, BINGO_CELLS, BINGO_COLS, BINGO_ROWS } from './items.js';
 
 export const LINE_POINTS = 500, BINGO_POINTS = 2000, BUZZ_POINTS = 1000;
 const NEAR_POINTS = [1000, 700, 500, 300, 200];
@@ -89,13 +90,14 @@ class Room {
   get live() { return ['ready', 'open', 'reveal'].includes(this.state.phase); }
 
   save() { run('UPDATE events SET state=? WHERE id=?', JSON.stringify(this.state), this.id); }
+  speaks() { return this.ev.config.sound.voice && [...this.sockets].some((s) => s.sound?.on && s.sound.voice); }
   // Único sitio donde se decide qué pasa solo, sin que nadie toque el mando.
   arm() {
     clearTimeout(this.timer);
     const s = this.state, auto = this.ev.config.auto, after = (ms, fn) => { this.timer = setTimeout(() => { if (!this.dead) fn(); }, Math.max(0, ms)); };
     if (s.phase === 'ready') after(s.deadline - Date.now(), () => this.openItem());
     else if (s.phase === 'open' && s.deadline) after(s.deadline - Date.now() + 250, () => this.reveal());
-    else if (auto && s.phase === 'open' && this.item?.type === 'slide') after(AUTO_SLIDE, () => this.advance());
+    else if (auto && s.phase === 'open' && this.item?.type === 'slide') after(Math.max(AUTO_SLIDE, this.speaks() ? 2500 + String(this.item.data.text || '').length * 72 : 0), () => this.advance());
     else if (auto && s.phase === 'reveal') {
       if (s.overlay || !SCORED.includes(this.item?.type)) after(s.overlay ? AUTO_RANK : this.item?.type === 'text' ? Math.max(AUTO_REVEAL, Math.ceil(this.answers.size / 14) * 7000) : AUTO_REVEAL, () => this.advance());
       else after(AUTO_REVEAL, () => { this.state.overlay = 'ranking'; this.save(); this.arm(); this.push(); });
@@ -144,11 +146,8 @@ class Room {
         if (s.phase === 'ready' || (s.phase === 'open' && s.deadline)) break;
         s.overlay = ['ranking', 'wall'].includes(m.v) && s.overlay !== m.v ? m.v : null;
         this.save(); this.arm(); break;
-      case 'auto': {
-        const config = { ...JSON.parse(get('SELECT config FROM events WHERE id=?', this.id).config), auto: m.v === true };
-        run('UPDATE events SET config=? WHERE id=?', JSON.stringify(config), this.id);
-        this.ev.config.auto = config.auto; this.arm(); break;
-      }
+      case 'auto': this.saveConfig({ auto: m.v === true }); this.arm(); break;
+      case 'sound': this.saveConfig({ sound: cleanSound({ ...this.ev.config.sound, ...(m.v && typeof m.v === 'object' ? m.v : {}) }) }); break;
       case 'end': if (this.live) this.set({ phase: 'end' }); break;
       case 'reset': this.reset(); break;
       case 'kick': this.removePlayer(String(m.id)); break;
@@ -161,6 +160,10 @@ class Room {
       case 'wrong': if (buzzed) { s.out.push(s.buzz.shift()); s.seq++; this.save(); } break;
     }
     this.push();
+  }
+  saveConfig(patch) {
+    run('UPDATE events SET config=? WHERE id=?', JSON.stringify({ ...JSON.parse(get('SELECT config FROM events WHERE id=?', this.id).config), ...patch }), this.id);
+    Object.assign(this.ev.config, patch);
   }
   set(patch) {
     this.state = { ...freshState(), played: this.state.played || [], seq: this.state.seq + 1, ...patch };
@@ -186,7 +189,10 @@ class Room {
     if (it.type === 'pulsador') Object.assign(patch, { buzz: [], out: [], winner: null });
     if (it.type === 'bingo') Object.assign(patch, { order: shuffled(it.data.songs.length), round: this.state.seq + 1, block: {}, drawn: 0, shown: false, line: null, bingo: null });
     if (it.type === 'slide' || !INTRO_MS) return this.set({ ...patch, phase: 'open', deadline: it.data.time ? Date.now() + it.data.time * 1000 : null });
-    this.set({ ...patch, phase: 'ready', deadline: Date.now() + INTRO_MS });
+    // Si hay presentador, la cuenta atrás espera a que termine de leer la pregunta.
+    const lee = this.speaks();
+    const intro = Math.max(INTRO_MS, lee ? lectura({ item: { ...it.data, type: it.type }, index: this.playable.indexOf(it) + 1, total: this.playable.length }) : 0);
+    this.set({ ...patch, phase: 'ready', intro, deadline: Date.now() + intro });
   }
   openItem() {
     const { seq: _, ...rest } = this.state;
@@ -272,6 +278,7 @@ class Room {
     if (s.buzz.length === 1) { s.seq++; this.tell('screen', { t: 'buzz' }); }
     this.save(); this.push();
   }
+  soundState(sock, m) { sock.sound = { on: m.on === true, voice: m.voice === true }; this.push(); }
   react(sock, v) {
     const now = Date.now();
     if (!Number.isInteger(v) || v < 0 || v > 3 || now - (sock.reacted || 0) < 250 || (this.state.phase === 'open' && this.state.deadline)) return;
@@ -324,7 +331,7 @@ class Room {
       // Durante la cuenta atrás nadie recibe las opciones: ni quien mire el código de la página.
       options: s.phase === 'ready' ? undefined : shown };
     const base = { phase: s.phase, overlay: s.overlay, seq: s.seq, title: this.ev.title, kind: this.ev.kind, code: this.ev.code, look: c.look,
-      index: it ? this.playable.indexOf(it) + 1 : 0, total: this.playable.length, deadline: s.deadline, intro: INTRO_MS, item, teams: c.teams };
+      index: it ? this.playable.indexOf(it) + 1 : 0, total: this.playable.length, deadline: s.deadline, intro: s.intro || INTRO_MS, item, teams: c.teams };
     if (it?.type === 'bingo') Object.assign(base, { round: s.round, drawn: s.drawn, songTotal: d.songs.length, line: s.line, bingo: s.bingo });
     const who = (pid) => { const p = this.players.get(pid); return p && { name: p.name, team: p.team, avatar: p.avatar }; };
     if (it?.type === 'pulsador') Object.assign(base, { buzz: s.buzz.slice(0, 5).map(who).filter(Boolean), winner: who(s.winner) || null });
@@ -342,7 +349,7 @@ class Room {
     const showRank = s.phase === 'end' || s.overlay === 'ranking';
     const shared = { ...base, ...result, count: this.players.size, answered: this.answers.size };
 
-    const screen = () => ({ ...shared,
+    const screen = () => ({ ...shared, sound: c.sound,
       people: s.phase === 'lobby' ? [...this.players.values()].slice(-48).reverse().map((p) => ({ name: p.name, avatar: p.avatar })) : undefined,
       wall: s.phase === 'lobby' || s.overlay === 'wall' ? this.wall : undefined,
       texts: done && it.type === 'text' ? texts.map(({ name, text }) => ({ name, text })) : undefined,
@@ -352,7 +359,8 @@ class Room {
       ranking: showRank ? rank.slice(0, 8).map(({ id: _, ...p }) => p) : undefined, teamRanking: showRank ? teams : undefined });
     const host = () => {
       const on = this.connected(), next = this.nextItem();
-      return { ...shared, auto: c.auto, texts, songs, shown: s.shown, wallCount: this.wall.length,
+      const teles = [...this.sockets].filter((x) => x.role === 'screen');
+      return { ...shared, auto: c.auto, sound: c.sound, tele: { n: teles.length, on: teles.some((x) => x.sound?.on), voice: teles.some((x) => x.sound?.voice) }, texts, songs, shown: s.shown, wallCount: this.wall.length,
         correct: it?.type === 'quiz' ? d.correct : undefined, answer: d?.answer, solution: it?.type === 'orden' ? d.options : undefined,
         next: next ? { type: next.type, text: next.data.text } : null, skipped: this.items.length - this.playable.length,
         list: this.playable.map((i) => ({ id: i.id, type: i.type, text: i.data.text })),
