@@ -40,7 +40,7 @@ button { cursor: pointer; }
 .enlace { background: none; border: 0; padding: 8px 0; text-decoration: underline; text-underline-offset: 3px; }
 label.campo { display: grid; gap: 6px; font-weight: 650; }
 label.campo small { font-weight: 400; color: var(--tinta-2); }
-input:not([type=radio], [type=checkbox], [type=file], [type=color]), select, textarea { width: 100%; min-height: 46px; padding: .55em .75em; border: 1.5px solid #8ea398; border-radius: 10px; background: var(--papel); color: var(--tinta); font-size: 1rem; }
+input:not([type=radio]):not([type=checkbox]):not([type=file]):not([type=color]), select, textarea { width: 100%; min-height: 46px; padding: .55em .75em; border: 1.5px solid #8ea398; border-radius: 10px; background: var(--papel); color: var(--tinta); font-size: 1rem; }
 textarea { resize: vertical; line-height: 1.4; }
 .codigo { font-stretch: 125%; font-weight: 900; letter-spacing: .08em; }
 .aviso { position: fixed; z-index: 50; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); padding: 12px 18px; border-radius: 10px; background: var(--tinta); color: #fff; font-weight: 650; box-shadow: 0 6px 24px #0005; }
@@ -60,3 +60,17 @@ textarea { resize: vertical; line-height: 1.4; }
 .rombo.apura { animation: late 1s infinite; } @keyframes late { 50% { transform: scale(1.09); } }
 @media (prefers-reduced-motion: reduce) { *:not(.descubre), ::before, ::after { animation: none !important; transition: none !important; } }
 .letrapequena { font-size: .9rem; text-align: center; }
+/* Navegadores antiguos: sin color-mix, sin aspect-ratio o sin <dialog> */
+@supports not (color: color-mix(in srgb, red, red)) {
+  .btn:hover { background: transparent; } .btn.fuerte:hover:not(:disabled) { background: var(--acento); } .rombo span { background: var(--fondo2); }
+  .tele .tabla li { border-bottom: 1px solid #8886; } .movil .mini li { border-bottom: 1px solid #8886; } .equipos label span { border: 2px solid; } .tele .bingo .bola { box-shadow: none; } .movil .gordo { box-shadow: 0 12px 0 #0006; }
+}
+@supports not (aspect-ratio: 1) { .movil .gordo { width: 230px; height: 230px; } }
+dialog:not([open]) { display: none; } dialog.casero { position: fixed; z-index: 60; top: 50%; left: 50%; right: auto; bottom: auto; transform: translate(-50%, -50%); width: calc(100vw - 32px); max-height: calc(100vh - 32px); overflow: auto; } .velo { position: fixed; inset: 0; z-index: 59; background: #07150fa8; }
+.viejo * { font-stretch: normal !important; letter-spacing: normal !important; font-variation-settings: normal !important; }
+.letra-sistema * { font-family: Roboto, system-ui, sans-serif !important; } .letra-sistema .tele * { letter-spacing: 0 !important; }
+@supports not (width: min(1px, 2px)) { .cuadrilla { --av: 72px !important; } .tele .tabla { --av: 1.9em !important; } }
+.viejo .movil > * + *, .viejo .movil .paso > * + *, .viejo .inicio > * + *, .viejo .pila > * + *, .viejo .mando > * + *, .viejo .entrar > * + * { margin-top: 14px; } .viejo .rombo * { margin: 0; }
+.viejo .fila > *, .viejo .reacciones > *, .viejo .disfraz [role=group] > *, .viejo .equipos > label, .viejo .conmuta > * { margin: 4px; }
+.viejo .respuestas button > * + *, .viejo .logo > * + *, .viejo .quien > * + *, .viejo .auto > * + *, .viejo .casilla > * + *, .viejo .opciones > div > * + *, .viejo .tele footer > * + *, .viejo .cabecera > * + * { margin-left: .6em; }
+@media (max-width: 379px) { .cabecera .logo { font-size: 1.2rem; } .cabecera .btn { padding: .5em .8em; } .cabecera .btn, .cabecera a { white-space: nowrap; } }

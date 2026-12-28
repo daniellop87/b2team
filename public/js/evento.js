@@ -252,7 +252,7 @@ function dibuja() {
 function planBox() {
   const up = Object.entries(pricing.plans).filter(([, p]) => p.mode === 'payment' && p.capacity > ev.capacity);
   return h('section', { class: 'tarjeta pila corta' }, h('h2', {}, `Hasta ${ev.capacity} personas`),
-    up.length ? up.map(([k, p]) => h('div', { class: 'plan' }, h('div', {}, h('strong', {}, `${p.name}, ${euros(p.price)}`), h('p', {}, `Hasta ${p.capacity} personas en este evento`)),
+    pricing.enApp ? h('p', { class: 'suave' }, 'Desde la aplicación no se puede ampliar.') : up.length ? up.map(([k, p]) => h('div', { class: 'plan' }, h('div', {}, h('strong', {}, `${p.name}, ${euros(p.price)}`), h('p', {}, `Hasta ${p.capacity} personas en este evento`)),
       pricing.paymentsOn && h('button', { class: 'btn chico', onclick: act(async () => { await save(); location.href = (await api('/api/pagar', { plan: k, event: id })).url; }) }, 'Comprar'))) : h('p', {}, 'Tienes el aforo máximo.'),
     up.length > 0 && !pricing.paymentsOn && h('p', { class: 'suave' }, 'El pago en línea todavía no está activado.'));
 }

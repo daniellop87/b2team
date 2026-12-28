@@ -22,7 +22,9 @@
     "@fontsource-variable/bodoni-moda": "^6.0.0",
     "@fontsource/bowlby-one": "^6.0.0",
     "@fontsource/shrikhand": "^6.0.0",
+    "esbuild": "^0.28.2",
     "express": "^5.3.0",
+    "jsqr": "^1.4.0",
     "nodemailer": "^11.4.1",
     "qrcode": "^1.5.4",
     "ws": "^8.23.4"

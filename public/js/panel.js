@@ -39,7 +39,7 @@ show(
   h('header', { class: 'cabecera' }, logo('/'), h('div', { class: 'fila' }, h('a', { href: '/cuenta' }, 'Mi cuenta'), h('button', { class: 'btn chico', onclick: act(async () => { await api('/api/salir', {}); location.href = '/'; }) }, 'Salir'))),
   q.get('pago') === 'ok' && h('p', { class: 'nota' }, 'Pago recibido. El plan se activa en unos segundos.'),
   lista || h('h1', { class: 'hola' }, `Hola, ${me.name}`), nuevo,
-  h('section', { class: 'tarjeta pila' }, h('h2', {}, 'Suscripciones'), h('p', { class: 'suave' }, 'Para quien hace esto cada semana. Si es un evento suelto, se paga desde el propio evento.'),
+  !pricing.enApp && h('section', { class: 'tarjeta pila' }, h('h2', {}, 'Suscripciones'), h('p', { class: 'suave' }, 'Para quien hace esto cada semana. Si es un evento suelto, se paga desde el propio evento.'),
     h('div', { class: 'planes' }, subs.map(([k, p]) => h('div', { class: 'plan' }, h('div', {}, h('strong', {}, `${p.name}, ${euros(p.price)} al ${p.per}`), h('p', {}, `${p.blurb} Hasta ${p.capacity} personas.`)),
       me.subs.includes(k) ? h('span', { class: 'estado open' }, 'Activa') : pricing.paymentsOn && h('button', { class: 'btn chico', onclick: act(async () => { location.href = (await api('/api/pagar', { plan: k })).url; }) }, 'Suscribirme')))),
     !pricing.paymentsOn && h('p', { class: 'suave' }, 'El pago en línea todavía no está activado.'),

@@ -16,3 +16,7 @@ STRIPE_WEBHOOK_SECRET=
 # smtps://usuario:clave@servidor:465  (si la clave lleva símbolos, codifícalos: @ es %40)
 SMTP_URL=
 CORREO_DE=
+
+# Aplicaciones, para que los QR se abran dentro de ellas (ver APPS.md)
+ANDROID_SHA256=
+APPLE_EQUIPO=

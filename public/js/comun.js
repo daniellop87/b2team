@@ -75,9 +75,14 @@ export function confirmar(title, text, ok = 'Sí, borrar') {
 }
 export const failPage = (msg, href = '/', label = 'Ir al inicio') => show(h('section', { class: 'mensaje' }, h('h1', {}, msg), h('a', { class: 'btn fuerte', href }, label)));
 
+const leeImagen = async (file) => {
+  try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { /* sin soporte, o formato que solo entiende <img> */ }
+  const img = new Image(), url = URL.createObjectURL(file);
+  try { await new Promise((ok, mal) => { img.onload = ok; img.onerror = mal; img.src = url; }); return img; } finally { setTimeout(() => URL.revokeObjectURL(url), 10000); }
+};
 // Reduce la foto antes de subirla. De paso elimina los metadatos (ubicación incluida).
 export async function shrink(file, { max = 1600, png = false } = {}) {
-  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => { throw new Error('No hemos podido leer esa imagen. Usa JPG, PNG o WebP.'); });
+  const bmp = await leeImagen(file).catch(() => { throw new Error('No hemos podido leer esa imagen. Usa JPG, PNG o WebP.'); });
   const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
   const c = h('canvas', { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) });
   const g = c.getContext('2d');

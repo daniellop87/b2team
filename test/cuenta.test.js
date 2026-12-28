@@ -141,3 +141,26 @@ test('la copia de seguridad se puede abrir y solo conserva las últimas', () => 
   assert.ok(fs.statSync(path.join(otros, 'ronda.db')).size > 1000);
   assert.equal(fs.readFileSync(path.join(otros, fs.readdirSync(otros).find((f) => f.startsWith('antes-')), 'ronda.db'), 'utf8'), 'viejo', 'lo anterior se aparta, no se borra');
 });
+
+test('aplicaciones: ni precios ni cobros dentro, inicio propio y enlaces verificados', async () => {
+  const ua = { 'user-agent': 'Mozilla/5.0 (Linux; Android 14) HazPinaApp/1.0' }, pide = (u, o) => fetch(base + u, { redirect: 'manual', ...o, headers: { ...ua, ...o?.headers } });
+  const r = await pide('/'); assert.equal(r.status, 302); assert.equal(r.headers.get('location'), '/app');
+  const p = await (await pide('/api/planes')).json(); assert.deepEqual([p.plans, p.paymentsOn, p.enApp], [{}, false, true]);
+  assert.ok(Object.keys((await call('GET', '/api/planes')).body.plans).length);
+  await alta('app@ejemplo.es');
+  assert.equal((await pide('/api/pagar', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: '{}' })).status, 403);
+  for (const u of ['/app', '/app.webmanifest', '/sw.js', '/sin-conexion.html', '/iconos/192.png', '/js/jsqr.js', '/.well-known/apple-app-site-association', '/.well-known/assetlinks.json']) assert.equal((await fetch(base + u)).status, 200, u);
+});
+
+test('todo el JavaScript y el CSS se sirve adaptado a navegadores antiguos', async () => {
+  for (const f of fs.readdirSync(new URL('../public/js', import.meta.url))) {
+    const r = await fetch(`${base}/js/${f}`), t = await r.text();
+    assert.equal(r.status, 200); assert.match(r.headers.get('content-type'), /javascript/);
+    assert.doesNotMatch(t, /\?\.[a-z(\[]|\?\?|\(\?<[=!]/i, f); // encadenado opcional, ?? y (?<=…): no existen antes de 2020-2023
+    assert.equal((await fetch(`${base}/js/${f}`, { headers: { 'if-none-match': r.headers.get('etag') } })).status, 304);
+  }
+  for (const f of fs.readdirSync(new URL('../public/css', import.meta.url))) {
+    const t = await (await fetch(`${base}/css/${f}`)).text();
+    assert.doesNotMatch(t, /:has\(|[{;]\s*inset:/, f); assert.doesNotMatch(t.replace(/var\(--cq[wh], 1cq[wh]\)/g, ''), /\dcq[wh]/, f);
+  }
+});

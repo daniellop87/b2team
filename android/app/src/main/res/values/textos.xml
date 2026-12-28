@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sin_conexion">No podemos conectar con Haz Piña. Comprueba el wifi o los datos.</string>
+    <string name="reintentar">Volver a intentarlo</string>
+    <string name="cambiar_servidor">Cambiar de servidor</string>
+    <string name="servidor_titulo">¿Dónde está tu Haz Piña?</string>
+    <string name="servidor_texto">Es la versión de prueba. Escribe la dirección de la web o la del ordenador que la tiene encendida.</string>
+    <string name="abrir">Abrir</string>
+    <string name="elige_foto">Elige una foto</string>
+    <string name="descargando">Descargando %1$s</string>
+    <string name="sin_descarga">No se ha podido descargar.</string>
+    <string name="sin_impresora">Este aparato no puede imprimir.</string>
+    <string name="sin_aplicacion">No hay ninguna aplicación que pueda abrirlo.</string>
+    <string name="sin_webview">Falta un componente del sistema. Actualiza «Android System WebView» en Play Store y vuelve a abrir la aplicación.</string>
+</resources>

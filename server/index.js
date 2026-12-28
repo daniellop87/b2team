@@ -11,6 +11,7 @@ import { correoClave, correoOn } from './correo.js';
 import { esc, LEGAL, legalOk, paginaLegal } from './legal.js';
 import { cleanAvatar, cleanConfig, cleanItem, issue, str } from './items.js';
 import { MARCA, TIPOS } from '../public/js/catalogo.js';
+import { adaptados } from './estaticos.js';
 import { zip } from './zip.js';
 import { dropRoom, freshState, getRoom } from './live.js';
 import { MEDIA_RE, releaseMedia, saveImage, sweepMedia } from './media.js';
@@ -28,6 +29,8 @@ if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
 class Fail extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const fail = (status, msg) => { throw new Fail(status, msg); };
 const baseUrl = (req) => (process.env.BASE_URL || `${req.protocol}://${req.headers.host}`).replace(/\/$/, '');
+// Las tiendas exigen su propio sistema de cobro: desde las aplicaciones no se vende nada ni se enseñan precios.
+const enApp = (req) => /HazPinaApp\//.test(req.headers['user-agent'] || '');
 const sameOrigin = (req) => {
   const o = req.headers.origin;
   if (!o) return true;
@@ -132,8 +135,8 @@ app.post('/api/cuenta/borrar', auth, async (req, res) => {
   res.clearCookie('sid').json({ ok: true });
 });
 app.post('/api/salir', (req, res) => { endSession(req, res); res.json({ ok: true }); });
-app.get('/api/yo', auth, (req, res) => res.json(pubUser(req.user)));
-app.get('/api/planes', (_req, res) => res.json({ plans: PLANS, free: FREE_CAPACITY, paymentsOn, correoOn }));
+app.get('/api/yo', auth, (req, res) => { const u = pubUser(req.user); res.json({ ...u, billing: u.billing && !enApp(req) }); });
+app.get('/api/planes', (req, res) => res.json({ plans: enApp(req) ? {} : PLANS, free: FREE_CAPACITY, paymentsOn: paymentsOn && !enApp(req), correoOn, enApp: enApp(req) }));
 
 // ---------- eventos ----------
 const itemsOf = (evId) => all('SELECT * FROM items WHERE event_id=? ORDER BY pos', evId).map((i) => ({ id: i.id, type: i.type, data: JSON.parse(i.data) }));
@@ -221,6 +224,7 @@ app.patch('/api/eventos/:id/aportaciones/:cid', auth, owned, (req, res) => {
 
 // ---------- cobros ----------
 app.post('/api/pagar', auth, async (req, res) => {
+  if (enApp(req)) fail(403, 'Desde la aplicación no se puede comprar');
   if (!paymentsOn) fail(503, 'El pago en línea todavía no está activado');
   const plan = Object.hasOwn(PLANS, req.body.plan) ? PLANS[req.body.plan] : fail(400, 'Ese plan no existe');
   const ev = req.body.event ? get('SELECT * FROM events WHERE id=? AND user_id=?', String(req.body.event), req.user.id) : null;
@@ -292,13 +296,19 @@ app.get('/qr/aportar/:token', (req, res) => (/^[a-f0-9]{18}$/.test(req.params.to
 app.use('/media', (req, _res, next) => (MEDIA_RE.test(req.path.slice(1)) ? next() : fail(404, 'No existe')), express.static(MEDIA_DIR, { immutable: true, maxAge: '30d' }));
 for (const pkg of ['@fontsource-variable/archivo', '@fontsource-variable/bodoni-moda', '@fontsource/shrikhand', '@fontsource/bowlby-one'])
   app.use('/fuentes', express.static(path.join(ROOT, 'node_modules', pkg, 'files'), { immutable: true, maxAge: '365d' }));
+app.get('/js/jsqr.js', (_req, res) => res.sendFile(path.join(ROOT, 'node_modules/jsqr/dist/jsQR.js'), { maxAge: '30d' }));
+app.use(adaptados(PUBLIC));
 app.use(express.static(PUBLIC, { index: false }));
+// Con esto, los enlaces y los QR se abren en la aplicación de quien la tenga instalada.
+const { ANDROID_SHA256 = '', APPLE_EQUIPO = '' } = process.env, APP_ID = 'com.hazpina.app', ENLACES = ['/j/*', '/pantalla/*', '/aportar/*', '/entrar', '/app'];
+app.get('/.well-known/assetlinks.json', (_req, res) => res.json(ANDROID_SHA256 ? [{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: APP_ID, sha256_cert_fingerprints: ANDROID_SHA256.split(',').map((x) => x.trim()) } }] : []));
+app.get('/.well-known/apple-app-site-association', (_req, res) => res.json({ applinks: { details: APPLE_EQUIPO ? [{ appIDs: [`${APPLE_EQUIPO}.${APP_ID}`], components: ENLACES.map((p) => ({ '/': p })) }] : [] } }));
 const page = (file) => (_req, res) => res.sendFile(path.join(PUBLIC, file));
 const portada = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
-app.get('/', (req, res) => res.type('html').send(portada.replaceAll('__BASE__', esc(baseUrl(req)))));
-app.get('/robots.txt', (_req, res) => res.type('text').send('User-agent: *\nAllow: /$\nAllow: /legal/\nAllow: /css/\nAllow: /js/\nAllow: /fuentes/\nAllow: /og.png\nDisallow: /\n'));
+app.get('/', (req, res) => (enApp(req) ? res.redirect('/app') : res.type('html').send(portada.replaceAll('__BASE__', esc(baseUrl(req))))));
+app.get('/robots.txt', (_req, res) => res.type('text').send('User-agent: *\nAllow: /$\nAllow: /legal/\nAllow: /css/\nAllow: /js/\nAllow: /fuentes/\nAllow: /og.png\nAllow: /iconos/\nAllow: /app.webmanifest\nDisallow: /\n'));
 app.get('/legal/:doc', (req, res) => (Object.hasOwn(LEGAL, req.params.doc) ? res.type('html').send(paginaLegal(req.params.doc)) : fail(404, 'Esta página no existe')));
-for (const [route, file] of [['/entrar', 'entrar'], ['/panel', 'panel'], ['/cuenta', 'cuenta'], ['/evento/:id', 'evento'], ['/directo/:id', 'directo'],
+for (const [route, file] of [['/app', 'app'], ['/entrar', 'entrar'], ['/panel', 'panel'], ['/cuenta', 'cuenta'], ['/evento/:id', 'evento'], ['/directo/:id', 'directo'],
   ['/pantalla/:code', 'pantalla'], ['/j/:code', 'jugar'], ['/aportar/:token', 'aportar'], ['/cartel/:id', 'cartel']]) app.get(route, page(`${file}.html`));
 
 app.use((req) => fail(404, 'Esta página no existe'));
@@ -307,7 +317,7 @@ app.use((err, req, res, _next) => {
   if (status >= 500 && !(err instanceof Fail)) console.error(err);
   const msg = err instanceof Fail ? err.message : status === 413 ? 'La foto pesa demasiado' : status < 500 ? 'Petición no válida' : 'Algo ha fallado. Prueba otra vez.';
   if (req.path.startsWith('/api')) return res.status(status).json({ error: msg });
-  res.status(status).type('html').send(`<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(msg)}</title><link rel="stylesheet" href="/css/base.css"><main class="mensaje"><h1>${esc(msg)}</h1><a class="btn fuerte" href="/">Ir al inicio</a></main></html>`);
+  res.status(status).type('html').send(`<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(msg)}</title><script src="/js/arranque.js"></script><link rel="stylesheet" href="/css/base.css"><main class="mensaje"><h1>${esc(msg)}</h1><a class="btn fuerte" href="/">Ir al inicio</a></main></html>`);
 });
 
 // ---------- tiempo real ----------

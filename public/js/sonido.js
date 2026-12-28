@@ -54,7 +54,7 @@ export function compas(c, out, estilo, escena, n, t0) {
 }
 
 const limpia = (t) => String(t).replace(/\p{Extended_Pictographic}|\ufe0f|[«»"*_#]/gu, ' ').replace(/\s+/g, ' ').trim();
-export const trocea = (t, max = 140) => t.split(/(?<=[.!?…])\s+(?=[¡¿A-ZÁÉÍÓÚÑ])/).flatMap((f) => {
+export const trocea = (t, max = 140) => t.replace(/([.!?…])\s+(?=[¡¿A-ZÁÉÍÓÚÑ])/g, '$1\n').split('\n').flatMap((f) => {
   const r = [''];
   for (const w of f.split(' ')) { if (r.at(-1) && r.at(-1).length + w.length >= max) r.push(''); r[r.length - 1] += (r.at(-1) ? ' ' : '') + w; }
   return r;

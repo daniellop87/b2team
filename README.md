@@ -101,6 +101,12 @@ La primera activa una suscripción (`quitar` la retira), la segunda sube el afor
 - El presentador depende de las voces del equipo que proyecta.
 - El único correo que envía es el de recuperar la contraseña.
 
+## Aplicaciones para Android y iPhone
+
+En `android/` y `ios/`. Cómo instalarlas y publicarlas: `APPS.md`. La página de inicio de las aplicaciones es `/app`, que también se puede instalar desde el navegador.
+
+Los ficheros de `public/js` y `public/css` se escriben en moderno; `server/estaticos.js` los adapta al arrancar a navegadores de 2018 en adelante, y `public/js/arranque.js` añade lo que les falta. Después de tocarlos hay que reiniciar el servidor.
+
 ## Tests
 
 ```bash

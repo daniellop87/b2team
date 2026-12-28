@@ -133,6 +133,8 @@ docker compose logs --tail 100 app
 
 Usa un servicio de vigilancia que abra `https://hazpina.com/salud` cada pocos minutos y te avise si deja de responder.
 
+Las aplicaciones de Android y iPhone se preparan aparte, cuando la web ya funciona: ver `APPS.md`.
+
 ## 7. Antes de anunciarte
 
 - Haz que un abogado revise los textos de `server/legal.js`. Describen lo que hace la aplicación, pero son una base, no asesoramiento legal.

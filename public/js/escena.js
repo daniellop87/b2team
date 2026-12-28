@@ -25,7 +25,7 @@ export const extra = (it) => it.double && h('span', { class: 'doble' }, 'Vale do
 export function escena(s, ctx = {}) {
   const t = TEMAS[s.look?.theme] || TEMAS.pina, quieto = s.phase === 'lobby' || s.phase === 'end' || s.phase === 'ready' || s.overlay;
   const over = s.overlay === 'ranking' ? clasificacion(s) : s.overlay === 'wall' && s.wall?.length ? h('section', { class: 'pared' }, ctx.wall || muro(s.wall[0])) : null;
-  const el = h('div', { class: 'tele', 'data-fase': s.overlay ? 'overlay' : s.phase }, decoracion(t.deco),
+  const el = h('div', { class: 'tele', 'data-deco': t.deco, 'data-fase': s.overlay ? 'overlay' : s.phase }, decoracion(t.deco),
     over || { lobby, ready: antesala, open: pregunta, reveal: resultado, end: final }[s.phase](s, ctx),
     s.phase !== 'lobby' && h('footer', {}, h('span', { class: 'evento' }, s.look?.logo && h('img', { src: s.look.logoSrc || `/media/${s.look.logo}`, alt: '' }), s.title),
       s.index > 0 && h('span', { class: 'marcha', 'aria-label': `Prueba ${s.index} de ${s.total}` }, s.total <= 24 ? Array.from({ length: s.total }, (_, i) => h('i', { class: i < s.index ? 'hecha' : '' })) : `Prueba ${s.index} de ${s.total}`),
@@ -35,10 +35,21 @@ export function escena(s, ctx = {}) {
 }
 // Encoge el enunciado si no cabe en su hueco (foto apaisada, letra ancha, pregunta larga).
 export function ajusta(root) {
+  window.pinaMide?.(root);
   for (const e of root.querySelectorAll('.enunciado')) {
     const t = e.querySelector('.texto'), x = t.querySelector('h1');
     x.style.removeProperty('font-size');
     for (let i = 0; i < 24 && t.offsetHeight > e.clientHeight; i++) x.style.setProperty('font-size', `${parseFloat(getComputedStyle(x).fontSize) * .94}px`, 'important');
+  }
+  // Las respuestas de todos: se encoge la letra hasta que caben, sin bajar de lo que se lee de lejos; si aún sobran, se dice cuántas faltan.
+  for (const e of root.querySelectorAll('.nube, .notas')) {
+    const no = () => e.scrollWidth > e.clientWidth + 1 || e.lastElementChild.getBoundingClientRect().bottom > e.getBoundingClientRect().bottom + 1, alto = e.closest('.tele').clientHeight;
+    if (e.matches('.nube')) { for (let z = 1; z > .4; z *= .95) { e.style.setProperty('--z', z); if (!no()) break; } continue; }
+    e.style.removeProperty('font-size'); e.querySelector('.resto')?.remove(); for (const x of e.children) x.hidden = false;
+    for (let i = 0; i < 30 && no() && parseFloat(getComputedStyle(e.firstElementChild).fontSize) * .95 >= alto * .025; i++) e.style.setProperty('font-size', `${parseFloat(getComputedStyle(e).fontSize) * .95}px`, 'important');
+    if (!no()) continue;
+    const todas = [...e.children], resto = h('li', { class: 'resto' }); e.append(resto);
+    for (let n = todas.length - 1; n > 0 && no(); n--) { todas[n].hidden = true; resto.textContent = `y ${todas.length - n} más`; }
   }
 }
 export function marco(s, ctx) { return vestir(h('div', { class: 'marco' }, escena(s, ctx)), s.look); }
@@ -78,7 +89,7 @@ function pregunta(s, ctx) {
     case 'bingo': return bingo(s);
     case 'slide': return h('section', { class: `diapo ${it.image ? '' : 'solotexto'}` }, it.image && h('img', { src: it.src || `/media/${it.image}`, alt: '' }), it.text && h('h1', { class: size(it.text) }, it.text));
     case 'pulsador': return pulsador(s, ctx);
-    case 'orden': return h('section', { class: 'juego' }, cabecera(s, ctx), h('ul', { class: 'fichas' }, it.options.map((o, i) => h('li', { class: `r${i % 4}` }, o))), pista('Tócalas en orden en tu móvil', 'orden'));
+    case 'orden': return h('section', { class: 'juego' }, cabecera(s, ctx), h('ul', { class: `fichas ${it.options.length === 4 ? 'cuatro' : ''}` }, it.options.map((o, i) => h('li', { class: `r${i % 4}` }, o))), pista('Tócalas en orden en tu móvil', 'orden'));
     case 'numero': return h('section', { class: 'juego' }, cabecera(s, ctx), pista(`Escribe tu cifra${it.unit ? ` (${it.unit})` : ''} en el móvil`, 'numero'));
     case 'text': case 'nube': return h('section', { class: 'juego' }, cabecera(s, ctx), pista(it.type === 'nube' ? 'Escribe una palabra en el móvil' : 'Escribe tu respuesta en el móvil', it.type));
     default: return h('section', { class: 'juego' }, cabecera(s, ctx), opciones(s));
