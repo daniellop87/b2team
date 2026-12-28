@@ -1,21 +1,24 @@
 import http from 'node:http';
+import fs from 'node:fs';
 import path from 'node:path';
+import { pipeline, Readable } from 'node:stream';
 import express from 'express';
 import QRCode from 'qrcode';
 import { WebSocketServer } from 'ws';
 import { all, get, id, MEDIA_DIR, roomCode, run, tx } from './db.js';
 import { checkPassword, endSession, hashPassword, limiter, startSession, userOf } from './auth.js';
-import { cleanItem, issue, str } from './items.js';
+import { cleanAvatar, cleanConfig, cleanItem, issue, str } from './items.js';
+import { MARCA, TIPOS } from '../public/js/catalogo.js';
+import { zip } from './zip.js';
 import { dropRoom, freshState, getRoom } from './live.js';
 import { MEDIA_RE, releaseMedia, saveImage } from './media.js';
 import { activeSub, capacityOf, checkout, handleHook, paymentsOn, portal, verify } from './pay.js';
 import { FREE_CAPACITY, PLANS } from './plans.js';
-import { template } from './templates.js';
+import { PACKS, template } from './templates.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PUBLIC = path.join(ROOT, 'public');
 const MAX_CONTRIBS = 500;
-const KINDS = ['bar', 'fiesta', 'empresa'];
 const app = express();
 app.disable('x-powered-by');
 if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
@@ -90,7 +93,7 @@ const itemsOf = (evId) => all('SELECT * FROM items WHERE event_id=? ORDER BY pos
 const contribsOf = (evId) => all('SELECT * FROM contribs WHERE event_id=? ORDER BY created DESC', evId)
   .map((c) => ({ id: c.id, author: c.author, kind: c.kind, status: c.status, image: c.media, ...JSON.parse(c.data) }));
 const fullEvent = (ev) => ({
-  id: ev.id, kind: ev.kind, title: ev.title, code: ev.code, contribToken: ev.contrib_token, config: JSON.parse(ev.config),
+  id: ev.id, rev: ev.rev, kind: ev.kind, title: ev.title, code: ev.code, contribToken: ev.contrib_token, config: cleanConfig(JSON.parse(ev.config), ev.kind),
   phase: JSON.parse(ev.state).phase, capacity: capacityOf(ev), players: get('SELECT COUNT(*) n FROM players WHERE event_id=?', ev.id).n,
   items: itemsOf(ev.id).map((i) => ({ id: i.id, type: i.type, ...i.data, issue: issue(i) })), contribs: contribsOf(ev.id),
 });
@@ -106,34 +109,37 @@ const createEvent = (userId, kind, title, config, items) => tx(() => {
   return evId;
 });
 
-app.get('/api/eventos', auth, (req, res) => res.json(all(`SELECT e.*, (SELECT COUNT(*) FROM items WHERE event_id=e.id) items,
+app.get('/api/eventos', auth, (req, res) => res.json(all(`SELECT e.*, (SELECT COUNT(*) FROM items WHERE event_id=e.id) items, (SELECT COUNT(*) FROM players WHERE event_id=e.id) players,
     (SELECT COUNT(*) FROM contribs WHERE event_id=e.id AND status='pending') pending FROM events e WHERE user_id=? ORDER BY created DESC`, req.user.id)
-  .map((e) => ({ id: e.id, kind: e.kind, title: e.title, code: e.code, items: e.items, pending: e.pending, phase: JSON.parse(e.state).phase, capacity: capacityOf(e), created: e.created }))));
+  .map((e) => ({ id: e.id, kind: e.kind, title: e.title, code: e.code, items: e.items, pending: e.pending, phase: JSON.parse(e.state).phase, capacity: capacityOf(e), look: cleanConfig(JSON.parse(e.config), e.kind).look, players: e.players }))));
 app.post('/api/eventos', auth, (req, res) => {
   const kind = req.body.kind, title = str(req.body.title, 80), who = str(req.body.who, 60);
-  if (!KINDS.includes(kind)) fail(400, 'Elige qué vas a montar');
+  if (!Object.hasOwn(TIPOS, String(kind))) fail(400, 'Elige qué vas a montar');
   if (!title) fail(400, 'Ponle un nombre');
-  res.json({ id: createEvent(req.user.id, kind, title, { teams: [] }, template(kind, who)) });
+  res.json({ id: createEvent(req.user.id, kind, title, { ...cleanConfig({ look: { theme: req.body.theme } }, kind), who }, template(kind, who)) });
 });
 app.get('/api/eventos/:id', auth, owned, (req, res) => res.json(fullEvent(req.ev)));
 app.put('/api/eventos/:id', auth, owned, (req, res) => {
   if (!['lobby', 'end'].includes(JSON.parse(req.ev.state).phase)) fail(409, 'El concurso está en directo. Termínalo para poder editarlo.');
-  const title = str(req.body.title, 80) || req.ev.title;
-  const teams = [...new Set((Array.isArray(req.body.teams) ? req.body.teams : []).map((t) => str(t, 24)).filter(Boolean))].slice(0, 20);
-  const before = itemsOf(req.ev.id).map((i) => i.data.image);
+  // Dos editores abiertos a la vez: el segundo no pisa al primero sin saberlo. La misma pestaña sí puede repetir un guardado.
+  const tab = str(req.body.tab, 24) || id();
+  if (req.body.tab && req.ev.rev !== req.body.rev && !req.ev.rev.startsWith(`${tab}:`)) fail(409, 'Este evento se ha cambiado en otra ventana. Recarga la página para seguir.');
+  const rev = `${tab}:${id()}`, title = str(req.body.title, 80) || req.ev.title;
+  const old = JSON.parse(req.ev.config), config = { ...cleanConfig({ ...old, ...req.body.config }, req.ev.kind), who: old.who };
+  const before = [...itemsOf(req.ev.id).map((i) => i.data.image), old.look?.logo];
   tx(() => {
-    run('UPDATE events SET title=?, config=? WHERE id=?', title, JSON.stringify({ teams }), req.ev.id);
+    run('UPDATE events SET title=?, config=?, rev=? WHERE id=?', title, JSON.stringify(config), rev, req.ev.id);
     run('DELETE FROM items WHERE event_id=?', req.ev.id);
     insertItems(req.ev.id, Array.isArray(req.body.items) ? req.body.items : []);
   });
   before.forEach(releaseMedia);
   getRoom(req.ev.id, false)?.reload();
-  res.json({ issues: itemsOf(req.ev.id).map(issue) });
+  res.json({ rev, issues: itemsOf(req.ev.id).map(issue) });
 });
 app.post('/api/eventos/:id/duplicar', auth, owned, (req, res) => res.json({
   id: createEvent(req.user.id, req.ev.kind, `${req.ev.title} (copia)`.slice(0, 80), JSON.parse(req.ev.config), itemsOf(req.ev.id).map((i) => ({ type: i.type, ...i.data }))) }));
 app.delete('/api/eventos/:id', auth, owned, (req, res) => {
-  const media = [...itemsOf(req.ev.id).map((i) => i.data.image), ...contribsOf(req.ev.id).map((c) => c.image)];
+  const media = [...itemsOf(req.ev.id).map((i) => i.data.image), ...contribsOf(req.ev.id).map((c) => c.image), JSON.parse(req.ev.config).look?.logo];
   dropRoom(req.ev.id);
   run('DELETE FROM events WHERE id=?', req.ev.id);
   media.forEach(releaseMedia);
@@ -149,6 +155,14 @@ app.get('/api/eventos/:id/resultados.csv', auth, owned, (req, res) => {
   const rows = all('SELECT name, team, score FROM players WHERE event_id=? ORDER BY score DESC, joined', req.ev.id);
   res.type('text/csv').attachment('resultados.csv').send(`\ufeff${[['Nombre', 'Equipo', 'Puntos'], ...rows.map((p) => [p.name, p.team, p.score])].map((r) => r.map(cell).join(';')).join('\r\n')}`);
 });
+app.get('/api/eventos/:id/fotos.zip', auth, owned, (req, res) => {
+  const fotos = contribsOf(req.ev.id).filter((c) => c.image && fs.existsSync(path.join(MEDIA_DIR, c.image))).reverse();
+  if (!fotos.length) fail(404, 'Todavía no hay fotos de invitados');
+  const clean = (t) => t.replace(/[^\p{L}\p{N} ]/gu, '').trim().slice(0, 40) || 'invitado';
+  res.type('zip').attachment('fotos-invitados.zip');
+  pipeline(Readable.from(zip(fotos.map((c, i) => ({ name: `${String(i + 1).padStart(3, '0')} ${clean(c.author)}${path.extname(c.image)}`, read: () => fs.readFileSync(path.join(MEDIA_DIR, c.image)) })))), res, (e) => { if (e && e.code !== 'ERR_STREAM_PREMATURE_CLOSE') console.error(e); });
+});
+app.get('/api/biblioteca', auth, (_req, res) => res.json(PACKS.map((p) => ({ ...p, items: p.items.map((i) => { const { type, data } = cleanItem(i); return { type, ...data }; }) }))));
 app.patch('/api/eventos/:id/aportaciones/:cid', auth, owned, (req, res) => {
   const c = get('SELECT * FROM contribs WHERE id=? AND event_id=?', req.params.cid, req.ev.id) || fail(404, 'Esa aportación ya no existe');
   if (req.body.status === 'deleted') { run('DELETE FROM contribs WHERE id=?', c.id); releaseMedia(c.media); }
@@ -181,7 +195,8 @@ const byCode = (c) => get('SELECT * FROM events WHERE code=?', str(c, 10).toUppe
 app.get('/api/sala/:code', (req, res) => {
   if (!lookLimit(req.ip)) fail(429, 'Demasiados intentos. Prueba en unos minutos.');
   const ev = byCode(req.params.code) || fail(404, 'No hay ningún concurso con ese código');
-  res.json({ title: ev.title, code: ev.code, teams: JSON.parse(ev.config).teams });
+  const { teams, look } = cleanConfig(JSON.parse(ev.config), ev.kind);
+  res.json({ title: ev.title, code: ev.code, kind: ev.kind, teams, look });
 });
 app.post('/api/sala/:code/unirse', (req, res) => {
   if (!joinLimit(req.ip)) fail(429, 'Demasiados intentos. Prueba en unos minutos.');
@@ -192,14 +207,14 @@ app.post('/api/sala/:code/unirse', (req, res) => {
   if (teams.length && !teams.includes(req.body.team)) fail(400, 'Elige tu equipo');
   if ([...room.players.values()].some((p) => p.name.toLowerCase() === name.toLowerCase())) fail(409, 'Ese nombre ya está cogido. Prueba con otro.');
   if (room.players.size >= capacityOf(ev)) fail(409, 'La sala está llena. Avisa a quien organiza.');
-  const p = { id: id(), event_id: ev.id, token: id(24), name, team: teams.length ? req.body.team : null, score: 0, joined: Date.now() };
-  run('INSERT INTO players (id, event_id, token, name, team, score, joined) VALUES (?,?,?,?,?,?,?)', p.id, p.event_id, p.token, p.name, p.team, 0, p.joined);
+  const p = { id: id(), event_id: ev.id, token: id(24), name, team: teams.length ? req.body.team : null, score: 0, streak: 0, avatar: cleanAvatar(req.body.avatar), joined: Date.now() };
+  run('INSERT INTO players (id, event_id, token, name, team, avatar, joined) VALUES (?,?,?,?,?,?,?)', p.id, p.event_id, p.token, p.name, p.team, JSON.stringify(p.avatar), p.joined);
   room.addPlayer(p);
   res.json({ token: p.token });
 });
 
 const byToken = (t) => get('SELECT * FROM events WHERE contrib_token=?', String(t)) || fail(404, 'Este enlace ya no funciona. Pide uno nuevo a quien organiza.');
-app.get('/api/aportar/:token', (req, res) => { const ev = byToken(req.params.token); res.json({ title: ev.title, kind: ev.kind }); });
+app.get('/api/aportar/:token', (req, res) => { const ev = byToken(req.params.token); res.json({ title: ev.title, kind: ev.kind, look: cleanConfig(JSON.parse(ev.config), ev.kind).look }); });
 app.post('/api/aportar/:token', (req, res) => {
   if (!contribLimit(req.ip)) fail(429, 'Demasiados envíos seguidos. Prueba en unos minutos.');
   const ev = byToken(req.params.token), b = req.body, author = str(b.author, 40), text = str(b.text, 240);
@@ -222,7 +237,8 @@ app.get('/qr/aportar/:token', (req, res) => (/^[a-f0-9]{18}$/.test(req.params.to
 
 // ---------- ficheros y páginas ----------
 app.use('/media', (req, _res, next) => (MEDIA_RE.test(req.path.slice(1)) ? next() : fail(404, 'No existe')), express.static(MEDIA_DIR, { immutable: true, maxAge: '30d' }));
-app.use('/fuentes', express.static(path.join(ROOT, 'node_modules/@fontsource-variable/archivo/files'), { immutable: true, maxAge: '365d' }));
+for (const pkg of ['@fontsource-variable/archivo', '@fontsource-variable/bodoni-moda', '@fontsource/shrikhand', '@fontsource/bowlby-one'])
+  app.use('/fuentes', express.static(path.join(ROOT, 'node_modules', pkg, 'files'), { immutable: true, maxAge: '365d' }));
 app.use(express.static(PUBLIC, { index: false }));
 const page = (file) => (_req, res) => res.sendFile(path.join(PUBLIC, file));
 app.get('/', page('index.html'));
@@ -276,7 +292,10 @@ function connect(ws, req) {
         room = getRoom(ev.id);
         room.attach(sock);
       } else if (sock.role === 'host' && m.t === 'cmd') room.command(m);
-      else if (sock.role === 'player' && sock.playerId && m.t === 'answer') room.answer(sock.playerId, m);
+      else if (sock.role === 'player' && sock.playerId && m.t === 'answer') { const text = room.answer(sock.playerId, m); if (text) ws.send(JSON.stringify({ t: 'toast', text })); }
+      else if (sock.role === 'player' && sock.playerId && m.t === 'team') room.setTeam(sock.playerId, m.team);
+      else if (sock.role === 'player' && sock.playerId && m.t === 'buzz') room.buzz(sock.playerId);
+      else if (sock.role === 'player' && sock.playerId && m.t === 'react') room.react(sock, m.v);
       else if (sock.role === 'player' && sock.playerId && m.t === 'claim') { const text = room.claim(sock.playerId, m); if (text) ws.send(JSON.stringify({ t: 'toast', text })); }
     } catch (e) { console.error(e); }
   });
@@ -285,4 +304,4 @@ function connect(ws, req) {
 setInterval(() => { for (const ws of wss.clients) { if (!ws.alive) ws.terminate(); else { ws.alive = false; ws.ping(); } } }, 25000).unref();
 
 const port = Number(process.env.PORT ?? 3000);
-server.listen(port, () => console.log(`Ronda en http://localhost:${server.address().port} · cobros ${paymentsOn ? 'activados' : 'desactivados'}`));
+server.listen(port, () => console.log(`${MARCA} en http://localhost:${server.address().port} · cobros ${paymentsOn ? 'activados' : 'desactivados'}`));

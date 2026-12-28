@@ -46,6 +46,10 @@ const MIGRATIONS = [
      item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
      player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
      value TEXT NOT NULL, points INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (item_id, player_id));`,
+  `ALTER TABLE players ADD COLUMN avatar TEXT NOT NULL DEFAULT '[0,0,0]';
+   ALTER TABLE players ADD COLUMN streak INTEGER NOT NULL DEFAULT 0;
+   UPDATE events SET kind='boda' WHERE kind='fiesta';`,
+  "ALTER TABLE events ADD COLUMN rev TEXT NOT NULL DEFAULT ''",
 ];
 db.exec('CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)');
 for (let v = db.prepare('SELECT MAX(version) v FROM schema_version').get().v ?? 0; v < MIGRATIONS.length; v++) {

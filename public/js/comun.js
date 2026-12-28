@@ -1,3 +1,5 @@
+import { TEMAS, variables } from './catalogo.js';
+
 export function h(tag, props, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props || {})) {
@@ -8,15 +10,36 @@ export function h(tag, props, ...kids) {
     else if (k === 'vars') for (const [n, x] of Object.entries(v)) el.style.setProperty(n, x);
     else el.setAttribute(k, v === true ? '' : v);
   }
-  el.append(...kids.flat(3).filter((k) => k !== null && k !== undefined && k !== false));
+  el.append(...kids.flat(4).filter((k) => k !== null && k !== undefined && k !== false));
   return el;
 }
 export const app = document.getElementById('app');
-export const show = (...kids) => app.replaceChildren(...kids.flat(3).filter(Boolean));
+export const show = (...kids) => app.replaceChildren(...kids.flat(4).filter(Boolean));
 export const lastPath = () => decodeURIComponent(location.pathname.split('/').filter(Boolean).pop() || '');
-export const LETTERS = ['A', 'B', 'C', 'D'];
+export const LETTERS = ['A', 'B', 'C', 'D', 'E'];
 export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+export const num = (n) => Number(n).toLocaleString('es-ES', { maximumFractionDigits: 6 });
+// Redibuja sin que quien usa el teclado pierda el sitio: devuelve el foco al mismo control, aunque sea un nodo nuevo.
+export function conFoco(root, draw, respaldo) {
+  const a = document.activeElement;
+  if (!root.contains(a) || a === root) return draw();
+  const id = (e) => e.dataset.foco || `${e.tagName}|${e.type || ''}|${e.name || ''}|${e.getAttribute('aria-label') || (e.tagName === 'INPUT' ? e.value : e.textContent)}`;
+  const iguales = (k) => [...root.querySelectorAll('button, input, select, textarea, a, summary')].filter((e) => id(e) === k);
+  const k = id(a), n = iguales(k).indexOf(a);
+  draw();
+  if (document.activeElement !== document.body) return;
+  let t = iguales(k)[n] || iguales(k)[0];
+  if (t?.disabled) t = t.parentNode.querySelector('button:not(:disabled)');
+  (t || (respaldo && root.querySelector(respaldo)))?.focus({ preventScroll: true });
+}
 export const euros = (c) => `${(c / 100).toLocaleString('es-ES')} €`;
+
+// Viste un elemento con el tema del evento.
+export function vestir(el, look) {
+  for (const [k, v] of Object.entries(variables(look))) el.style.setProperty(k, v);
+  el.dataset.letra = (TEMAS[look?.theme] || TEMAS.pina).letra;
+  return el;
+}
 
 export async function api(url, body, method = body ? 'POST' : 'GET') {
   let r;
@@ -41,22 +64,31 @@ export const act = (fn) => async (e) => {
   if (isBtn) b.disabled = true;
   try { await fn(e); } catch (err) { toast(err.message); } finally { if (isBtn) b.disabled = false; }
 };
+// Pregunta antes de algo que no se puede deshacer. Devuelve true o false.
+export function confirmar(title, text, ok = 'Sí, borrar') {
+  return new Promise((done) => {
+    const d = h('dialog', { class: 'dialogo', onclose: () => { d.remove(); done(d.returnValue === 'si'); } }, h('form', { method: 'dialog' }, h('h2', {}, title), text && h('p', {}, text),
+      h('div', { class: 'fila' }, h('button', { class: 'btn', value: 'no' }, 'Cancelar'), h('button', { class: 'btn fuerte', value: 'si' }, ok))));
+    document.body.append(d); d.showModal();
+  });
+}
 export const failPage = (msg, href = '/', label = 'Ir al inicio') => show(h('section', { class: 'mensaje' }, h('h1', {}, msg), h('a', { class: 'btn fuerte', href }, label)));
 
 // Reduce la foto antes de subirla. De paso elimina los metadatos (ubicación incluida).
-export async function shrink(file) {
+export async function shrink(file, { max = 1600, png = false } = {}) {
   const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => { throw new Error('No hemos podido leer esa imagen. Usa JPG, PNG o WebP.'); });
-  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
   const c = h('canvas', { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) });
   const g = c.getContext('2d');
-  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height);
-  return c.toDataURL('image/jpeg', 0.85);
+  if (!png) { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); }
+  g.drawImage(bmp, 0, 0, c.width, c.height);
+  return png ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.85);
 }
 
 // ---------- tiempo real ----------
 export let clock = 0; // diferencia entre el reloj del servidor y el de este aparato
-export function connect(hello, { state, gone, toast: onToast }) {
-  let ws, tries = 0, over = false, timer;
+export function connect(hello, { state, gone, other }) {
+  let ws, tries = 0, over = false, timer, last, pending = false;
   const offline = h('div', { class: 'sinred', role: 'status', hidden: true }, 'Sin conexión. Reconectando…');
   document.body.append(offline);
   const open = () => {
@@ -65,33 +97,48 @@ export function connect(hello, { state, gone, toast: onToast }) {
     ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', ...hello }));
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data);
-      if (m.t === 'state') { tries = 0; offline.hidden = true; clock = m.now - Date.now(); state(m.s); }
-      else if (m.t === 'gone') { over = true; ws.close(); offline.remove(); gone(); }
-      else if (m.t === 'toast') (onToast || toast)(m.text);
+      if (m.t === 'state') {
+        tries = 0; offline.hidden = true; clock = m.now - Date.now();
+        // Al reconectar llega lo mismo: si no ha cambiado no se redibuja, y no se pierde lo que se estaba escribiendo.
+        const s = JSON.stringify(m.s);
+        if (s !== last) { last = s; state(m.s); }
+        if (m.s.phase !== 'open' || m.s.me?.answer !== undefined || m.s.me?.buzz >= 0) pending = false;
+      } else if (m.t === 'gone') { over = true; ws.close(); offline.remove(); gone(); }
+      else if (m.t === 'toast') toast(m.text);
+      else other?.(m);
     };
-    ws.onclose = () => { if (over) return; offline.hidden = false; timer = setTimeout(open, Math.min(5000, 400 * 2 ** tries++) + Math.random() * 400); };
+    ws.onclose = () => {
+      if (over) return;
+      // Una respuesta enviada justo al cortarse puede no haber llegado: se redibuja con lo que diga el servidor.
+      if (pending) { last = undefined; pending = false; }
+      offline.hidden = false;
+      timer = setTimeout(open, Math.min(5000, 400 * 2 ** tries++) + Math.random() * 400);
+    };
   };
   open();
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !over && ws.readyState > 1) open(); });
-  return (m) => { if (ws.readyState === 1) ws.send(JSON.stringify(m)); else toast('Sin conexión. Espera un momento.'); };
+  return (m) => { if (ws.readyState === 1) { ws.send(JSON.stringify(m)); if (m.t === 'answer' || m.t === 'buzz') pending = true; return true; } toast('Sin conexión. Espera un momento.'); return false; };
 }
 export function keepAwake() {
   const ask = () => { if (!document.hidden) navigator.wakeLock?.request('screen').catch(() => {}); };
   ask(); document.addEventListener('visibilitychange', ask);
 }
 
-export function glass(deadline, total, size, onTick) {
-  const fill = h('i'), num = h('b'), el = h('div', { class: 'vaso', role: 'timer', 'aria-label': 'Tiempo', vars: { '--a': size } }, fill, num);
-  let last;
+// Rombo que se vacía: el tiempo de cada prueba. Con "frozen" se queda quieto (vistas previas).
+export function rombo({ deadline, total, frozen, onTick }) {
+  // La cifra va dos veces: una para el fondo y otra, recortada, para la parte llena. Así contrasta siempre.
+  const fill = h('i'), n = h('b'), lleno = h('b', { class: 'lleno', 'aria-hidden': 'true' }), el = h('div', { class: 'rombo', role: 'timer', 'aria-label': 'Tiempo' }, h('span', {}, fill), n, lleno);
+  const nivel = (vacio) => { fill.style.transform = `translateY(${vacio}%)`; lleno.style.clipPath = `inset(${vacio}% 0 0 0)`; };
+  if (frozen !== undefined) { n.textContent = lleno.textContent = frozen; nivel(100 - frozen / total * 100); return el; }
+  let last, started = false;
   const tick = () => {
+    if (started && !el.isConnected) return;
     const left = Math.max(0, deadline - Date.now() - clock), s = Math.ceil(left / 1000);
-    fill.style.transform = `translateY(${100 - Math.min(100, left / total / 10)}%)`;
-    if (s !== last) { num.textContent = s; if (last !== undefined) onTick?.(s); last = s; }
-    if (left > 0 && (el.isConnected || last === s)) requestAnimationFrame(() => { if (el.isConnected) tick(); });
+    nivel(100 - Math.min(100, left / total / 10));
+    if (s !== last) { n.textContent = lleno.textContent = s; el.classList.toggle('apura', s <= 5); if (last !== undefined) onTick?.(s); last = s; }
+    if (left > 0) requestAnimationFrame(tick);
   };
   tick();
-  requestAnimationFrame(tick);
+  requestAnimationFrame(() => { started = true; });
   return el;
 }
-const hue = (name) => [...name].reduce((a, c) => a + c.codePointAt(0), 0) % 4;
-export const coaster = (name, size) => h('span', { class: `posavasos t${hue(name)}`, 'aria-hidden': 'true', vars: size ? { '--t': size } : {} }, [...name][0]?.toUpperCase() || '?');

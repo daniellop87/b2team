@@ -1,46 +1,61 @@
 @font-face { font-family: Archivo; src: url(/fuentes/archivo-latin-wdth-normal.woff2) format('woff2'); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+@font-face { font-family: Bodoni; src: url(/fuentes/bodoni-moda-latin-opsz-normal.woff2) format('woff2'); font-weight: 400 900; font-display: swap; }
+@font-face { font-family: Shrikhand; src: url(/fuentes/shrikhand-latin-400-normal.woff2) format('woff2'); font-display: swap; }
+@font-face { font-family: Bowlby; src: url(/fuentes/bowlby-one-latin-400-normal.woff2) format('woff2'); font-display: swap; }
 :root {
-  --botella: #0c3a2d; --botella-2: #14523f; --botella-3: #1f6b54; --loza: #f1f5f0; --papel: #fff; --tinta: #10231c; --tinta-2: #4c6157; --linea: #cfdad2;
-  --vermut: #cf3420; --azul: #2458e6; --limon: #f6c90e; --rosa: #f5a9c5;
+  --hoja: #0c3a2d; --hoja-2: #14523f; --hoja-3: #1f6b54; --pulpa: #f6c90e; --claro: #f3f6f1; --papel: #fff; --tinta: #10231c; --tinta-2: #4c6157; --linea: #cfdad2; --rojo: #b3261a; --azul: #2458e6;
+  /* Tema por defecto; cada evento lo cambia (js/catalogo.js) */
+  --fondo: var(--hoja); --fondo2: var(--hoja-2); --texto: #fff; --acento: var(--pulpa); --sobre-acento: var(--tinta); --acento-texto: var(--pulpa);
+  --r0: #cf3420; --s0: #fff; --r1: #2458e6; --s1: #fff; --r2: #f6c90e; --s2: #10231c; --r3: #f5a9c5; --s3: #10231c;
 }
+/* Letra de los títulos según el tema */
+:root, [data-letra] { --letra: Archivo; --peso: 850; --ancho: 118%; --k: 1; --alto: 1.04; --caja: none; --tracto: -.02em; }
+[data-letra=bodoni] { --letra: Bodoni; --peso: 700; --ancho: 100%; --k: 1.12; --alto: 1.08; --tracto: -.01em; }
+[data-letra=shrikhand] { --letra: Shrikhand; --peso: 400; --ancho: 100%; --k: 1.08; --alto: 1.12; --tracto: 0; }
+[data-letra=bowlby] { --letra: Bowlby; --peso: 400; --ancho: 100%; --k: .92; --alto: 1.1; --tracto: -.01em; }
+[data-letra=condensada] { --letra: Archivo; --peso: 900; --ancho: 66%; --k: 1.34; --alto: .98; --caja: uppercase; --tracto: 0; }
+[data-letra=normal] { --letra: Archivo; --peso: 750; --ancho: 100%; --k: 1; --alto: 1.08; --tracto: -.02em; }
 * { box-sizing: border-box; margin: 0; }
 html { -webkit-text-size-adjust: 100%; }
-body { font-family: Archivo, system-ui, sans-serif; line-height: 1.45; color: var(--tinta); background: var(--loza); }
-body.oscuro { background: var(--botella); color: #fff; }
-h1, h2, h3, .rotulo { font-stretch: 118%; font-weight: 850; line-height: 1.04; letter-spacing: -.02em; text-wrap: balance; }
-img { max-width: 100%; display: block; }
+body { font-family: Archivo, system-ui, sans-serif; line-height: 1.45; color: var(--tinta); background: var(--claro); }
+body.oscuro { background: var(--fondo); color: var(--texto); }
+h1, h2, h3 { font-family: Archivo, system-ui, sans-serif; font-stretch: 116%; font-weight: 850; line-height: 1.06; letter-spacing: -.02em; text-wrap: balance; }
+.titular, .tele h1, .movil h1 { font-family: var(--letra), Archivo, serif; font-weight: var(--peso); font-stretch: var(--ancho); line-height: var(--alto); text-transform: var(--caja); letter-spacing: var(--tracto); text-wrap: balance; }
+[data-letra=bodoni] h1 { font-variation-settings: 'opsz' 18; }
+img, svg { max-width: 100%; display: block; }
 a { color: inherit; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: 3px solid var(--azul); outline-offset: 2px; }
-.oscuro :focus-visible { outline-color: #fff; }
+.oscuro :focus-visible { outline-color: var(--texto); }
 [hidden] { display: none !important; }
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: .5em; min-height: 46px; padding: .55em 1.15em; border: 2px solid var(--tinta); border-radius: 10px; background: transparent; font-weight: 700; text-decoration: none; text-align: center; }
-.btn:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: .5em; min-height: 46px; padding: .55em 1.15em; border: 2px solid currentColor; border-radius: 10px; background: transparent; font-weight: 700; text-decoration: none; text-align: center; line-height: 1.2; }
+.btn:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
 .btn:disabled { opacity: .5; cursor: default; }
-.btn.fuerte { background: var(--limon); border-color: var(--limon); color: var(--tinta); }
-.btn.fuerte:hover { background: #ffd82e; }
-.btn.chico { min-height: 38px; padding: .3em .8em; font-size: .92rem; border-width: 1.5px; }
-.oscuro .btn { border-color: #ffffff8c; }
-.oscuro .btn.fuerte { border-color: var(--limon); }
-.enlace { background: none; border: 0; padding: 6px 0; text-decoration: underline; text-underline-offset: 3px; }
+.btn.fuerte { background: var(--acento); border-color: var(--acento); color: var(--sobre-acento); }
+.btn.fuerte:hover:not(:disabled) { background: color-mix(in srgb, var(--acento) 86%, var(--sobre-acento)); }
+.btn.chico { min-height: 40px; padding: .3em .85em; font-size: .92rem; border-width: 1.5px; }
+.btn.grande { min-height: 60px; width: 100%; font-size: 1.15rem; }
+.btn .icono { width: 1.3em; height: 1.3em; }
+.enlace { background: none; border: 0; padding: 8px 0; text-decoration: underline; text-underline-offset: 3px; }
 label.campo { display: grid; gap: 6px; font-weight: 650; }
 label.campo small { font-weight: 400; color: var(--tinta-2); }
-input:not([type=radio], [type=checkbox], [type=file]), select, textarea { width: 100%; min-height: 46px; padding: .55em .75em; border: 1.5px solid #8ea398; border-radius: 10px; background: var(--papel); color: var(--tinta); font-size: 1rem; }
+input:not([type=radio], [type=checkbox], [type=file], [type=color]), select, textarea { width: 100%; min-height: 46px; padding: .55em .75em; border: 1.5px solid #8ea398; border-radius: 10px; background: var(--papel); color: var(--tinta); font-size: 1rem; }
 textarea { resize: vertical; line-height: 1.4; }
 .codigo { font-stretch: 125%; font-weight: 900; letter-spacing: .08em; }
 .aviso { position: fixed; z-index: 50; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); padding: 12px 18px; border-radius: 10px; background: var(--tinta); color: #fff; font-weight: 650; box-shadow: 0 6px 24px #0005; }
 .oscuro .aviso { background: #fff; color: var(--tinta); }
-.error { color: #b3261a; font-weight: 650; }
-.oscuro .error { color: #ffc2b8; }
-/* Posavasos: la ficha de cada jugador y el marco del QR */
-.posavasos { --t: 56px; width: var(--t); height: var(--t); border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--limon); color: var(--tinta); font-weight: 900; font-size: calc(var(--t) * .42); font-stretch: 118%; box-shadow: inset 0 0 0 calc(var(--t) * .06) var(--limon), inset 0 0 0 calc(var(--t) * .085) #0006; }
-.t0 { background: var(--vermut); color: #fff; } .t1 { background: var(--azul); color: #fff; } .t2 { background: var(--limon); color: var(--tinta); } .t3 { background: var(--rosa); color: var(--tinta); }
-.posavasos.t0 { box-shadow: inset 0 0 0 calc(var(--t) * .06) var(--vermut), inset 0 0 0 calc(var(--t) * .085) #fff9; }
-.posavasos.t1 { box-shadow: inset 0 0 0 calc(var(--t) * .06) var(--azul), inset 0 0 0 calc(var(--t) * .085) #fff9; }
-.posavasos.t3 { box-shadow: inset 0 0 0 calc(var(--t) * .06) var(--rosa), inset 0 0 0 calc(var(--t) * .085) #0006; }
-/* Vaso que se vacía: el tiempo de cada pregunta */
-.vaso { --a: 96px; position: relative; width: var(--a); height: calc(var(--a) * 1.2); clip-path: polygon(0 0, 100% 0, 86% 100%, 14% 100%); background: #ffffff2e; flex: none; }
-.vaso i { position: absolute; inset: 0; background: var(--limon); border-top: calc(var(--a) * .09) solid #fff; transform-origin: bottom; }
-.vaso b { position: absolute; inset: 0; display: grid; place-items: center; font-size: calc(var(--a) * .5); font-weight: 900; font-stretch: 110%; color: #fff; font-variant-numeric: tabular-nums; text-shadow: 0 0 .25em #0c3a2d, 0 0 .25em #0c3a2d; }
-@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
+.sinred { position: fixed; inset: 0 0 auto; z-index: 40; padding: 8px; text-align: center; background: var(--pulpa); color: var(--tinta); font-weight: 700; }
+.error { color: var(--rojo); font-weight: 650; }
+.mensaje { display: grid; gap: 20px; justify-items: center; text-align: center; padding: 22vh 24px 0; max-width: 760px; margin: auto; } .mensaje h1 { font-size: clamp(1.7rem, 5vw, 3rem); }
+.dialogo { border: 0; border-radius: 16px; padding: 26px; max-width: min(460px, calc(100vw - 32px)); margin: auto; color: var(--tinta); background: var(--papel); } .dialogo::backdrop { background: #07150fa8; } .dialogo form { display: grid; gap: 14px; } .dialogo h2 { font-size: 1.35rem; } .dialogo .fila { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 6px; }
+.dialogo .btn.fuerte { --acento: var(--tinta); --sobre-acento: #fff; }
+.logo { display: inline-flex; align-items: center; gap: .32em; font-stretch: 122%; font-weight: 900; font-size: 1.55rem; letter-spacing: -.035em; text-decoration: none; line-height: 1; white-space: nowrap; }
+.simbolo { height: 1.55em; width: auto; flex: none; } .simbolo path { stroke-linejoin: round; } .simbolo .gajos { fill: var(--gajos, #f0b400); stroke: var(--gajos, #f0b400); stroke-width: 3; } .simbolo .hojas { fill: var(--hojas, currentColor); }
+.avatar { width: var(--av, 2.6em); height: auto; flex: none; overflow: visible; }
+.icono { width: 24px; height: 24px; flex: none; }
+.r0 { background: var(--r0); color: var(--s0); } .r1 { background: var(--r1); color: var(--s1); } .r2 { background: var(--r2); color: var(--s2); } .r3 { background: var(--r3); color: var(--s3); }
+/* Rombo que se vacía */
+.rombo { --a: 96px; position: relative; width: var(--a); height: var(--a); flex: none; } .rombo span { position: absolute; inset: 0; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); background: color-mix(in srgb, var(--texto) 18%, var(--fondo)); overflow: hidden; } .rombo i { position: absolute; inset: 0; background: var(--acento); } .rombo b { position: absolute; inset: 0; display: grid; place-items: center; font-size: calc(var(--a) * .36); font-weight: 900; font-variant-numeric: tabular-nums; color: var(--texto); } .rombo b.lleno { color: var(--sobre-acento); }
+.rombo.apura { animation: late 1s infinite; } @keyframes late { 50% { transform: scale(1.09); } }
+@media (prefers-reduced-motion: reduce) { *:not(.descubre), ::before, ::after { animation: none !important; transition: none !important; } }

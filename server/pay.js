@@ -29,7 +29,7 @@ export async function checkout(user, planId, ev, base) {
     'line_items[0][quantity]': 1,
     'line_items[0][price_data][currency]': 'eur',
     'line_items[0][price_data][unit_amount]': p.price,
-    'line_items[0][price_data][product_data][name]': `Ronda ${p.name}`,
+    'line_items[0][price_data][product_data][name]': `Haz Piña ${p.name}`,
   };
   if (sub) params['line_items[0][price_data][recurring][interval]'] = 'month';
   if (user.stripe_customer) params.customer = user.stripe_customer;

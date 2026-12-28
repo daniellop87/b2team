@@ -26,5 +26,6 @@ export function releaseMedia(name) {
   if (!name || !MEDIA_RE.test(name)) return;
   if (get('SELECT 1 x FROM contribs WHERE media=?', name)) return;
   if (get('SELECT 1 x FROM items WHERE data LIKE ?', `%${name}%`)) return;
+  if (get('SELECT 1 x FROM events WHERE config LIKE ?', `%${name}%`)) return;
   fs.rmSync(path.join(MEDIA_DIR, name), { force: true });
 }

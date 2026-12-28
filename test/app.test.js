@@ -1,14 +1,15 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import WebSocket from 'ws';
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ronda-'));
-Object.assign(process.env, { DATA_DIR: dir, PORT: '0', STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_test' });
-let base, cookie, server, live, db;
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'concurso-'));
+Object.assign(process.env, { DATA_DIR: dir, PORT: '0', INTRO_MS: '0', STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_test' });
+let base, cookie, server, live, db, items, cat, template;
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 const call = async (method, url, body, headers = {}) => {
@@ -24,9 +25,9 @@ const socket = async (hello) => {
   return c;
 };
 const until = async (fn, what) => { for (let i = 0; i < 150; i++) { if (fn()) return; await new Promise((r) => setTimeout(r, 20)); } assert.fail(`no llegó: ${what}`); };
-const newEvent = async (kind, items, teams = []) => {
+const newEvent = async (kind, items, teams = [], auto = false) => {
   const { id } = (await call('POST', '/api/eventos', { kind, title: 'Prueba', who: 'Ana' })).body;
-  if (items) assert.equal((await call('PUT', `/api/eventos/${id}`, { title: 'Prueba', teams, items })).status, 200);
+  if (items) assert.equal((await call('PUT', `/api/eventos/${id}`, { title: 'Prueba', config: { teams, auto }, items })).status, 200);
   return (await call('GET', `/api/eventos/${id}`)).body;
 };
 const player = async (ev, name, team) => {
@@ -40,6 +41,9 @@ before(async () => {
   ({ server } = await import('../server/index.js'));
   live = await import('../server/live.js');
   db = await import('../server/db.js');
+  items = await import('../server/items.js');
+  cat = await import('../public/js/catalogo.js');
+  ({ template } = await import('../server/templates.js'));
   if (!server.listening) await new Promise((r) => server.once('listening', r));
   base = `http://localhost:${server.address().port}`;
   const r = await call('POST', '/api/registro', { email: 'a@ejemplo.es', name: 'Ana', password: 'contraseña1' });
@@ -122,6 +126,9 @@ test('bingo en directo: canta línea y luego bingo', async () => {
   p.send({ t: 'claim', marks: [0, 1, 2, 3] });
   await until(() => p.toasts.length === 1, 'rechazo');
   assert.match(p.toasts[0], /no ha sonado/);
+  p.send({ t: 'claim', marks: [0] });
+  await until(() => p.toasts.length === 2, 'penalización');
+  assert.match(p.toasts[1], /en falso/);
   for (let i = 1; i <= 16; i++) { host.cmd('draw'); await until(() => host.s.drawn === i && screen.s.drawn === i, `canción ${i}`); }
   assert.equal(screen.s.songs.length, 15);
   assert.equal(host.s.songs.length, 16);
@@ -134,7 +141,7 @@ test('bingo en directo: canta línea y luego bingo', async () => {
 });
 
 test('aportaciones: se moderan, y las fotos se borran con el último evento que las usa', async () => {
-  const ev = await newEvent('fiesta'), url = `/api/aportar/${ev.contribToken}`;
+  const ev = await newEvent('boda'), url = `/api/aportar/${ev.contribToken}`;
   assert.equal((await call('POST', url, { kind: 'photo', author: 'Tía', photo: 'data:image/png;base64,PHNjcmlwdD4=' })).status, 400);
   assert.equal((await call('POST', url, { kind: 'photo', author: 'Tía', text: 'Hola', photo: PNG })).status, 200);
   const c = (await call('GET', `/api/eventos/${ev.id}`)).body.contribs[0], file = path.join(dir, 'media', c.image);
@@ -149,6 +156,152 @@ test('aportaciones: se moderan, y las fotos se borran con el último evento que 
   assert.ok(fs.existsSync(file), 'la copia la sigue usando');
   await call('DELETE', `/api/eventos/${copy}`, {});
   assert.ok(!fs.existsSync(file));
+});
+
+test('reglas de puntos: cercanía, orden, racha, cifras y nube', () => {
+  assert.deepEqual(live.nearPoints([100, 90, 110, 500], 100), [1000, 700, 700, 500]);
+  assert.equal(live.orderPoints([2, 0, 1], [1, 2, 0]), 1000);
+  assert.equal(live.orderPoints([0, 1, 2], [1, 2, 0]), 0);
+  assert.deepEqual([0, 1, 2, 4, 9].map(live.streakBonus), [0, 0, 100, 300, 300]);
+  assert.deepEqual(['1.234,5', '1234.5', '1.234', '1,665,000', '-3', 'hola', ''].map(items.number), [1234.5, 1234.5, 1234, 1665000, -3, null, null]);
+  assert.deepEqual(live.cloud(['Risa', 'risa', 'Playa']).map((x) => x.n), [2, 1]);
+});
+
+test('a ojo, orden y pulsador en directo', async () => {
+  const ev = await newEvent('bar', [
+    { type: 'numero', text: '¿Metros?', answer: '1.000', unit: 'm', double: true },
+    { type: 'orden', text: 'De menor a mayor', options: ['uno', 'dos', 'tres'] },
+    { type: 'pulsador', text: '¿Capital?', answer: 'Lima' }]);
+  const host = await socket({ role: 'host', id: ev.id }), screen = await socket({ role: 'screen', code: ev.code }), a = await player(ev, 'Eva'), b = await player(ev, 'Leo');
+  await until(() => host.s?.count === 2 && screen.s, 'jugadores');
+  host.cmd('start');
+  await until(() => a.s?.item?.type === 'numero', 'a ojo');
+  assert.ok(![a, screen].some((c) => 'answer' in c.s), 'nadie ve la cifra');
+  a.send({ t: 'answer', item: a.s.item.id, value: '1.100' }); b.send({ t: 'answer', item: a.s.item.id, value: '3' });
+  await until(() => a.s.phase === 'reveal' && b.s.phase === 'reveal', 'cierre');
+  assert.deepEqual([a.s.me.score, b.s.me.score], [2000, 1400]);
+  host.cmd('next');
+  await until(() => a.s.item.type === 'orden' && a.s.phase === 'open' && b.s.item.type === 'orden', 'orden');
+  assert.notDeepEqual(a.s.item.options, ['uno', 'dos', 'tres']);
+  assert.ok(!('solution' in a.s));
+  a.send({ t: 'answer', item: a.s.item.id, value: ['uno', 'dos', 'tres'].map((o) => a.s.item.options.indexOf(o)) });
+  b.send({ t: 'answer', item: a.s.item.id, value: [0, 0, 1] }); // no es un orden válido
+  await until(() => host.s.answered === 1, 'una sola respuesta');
+  host.cmd('reveal');
+  await until(() => a.s.phase === 'reveal', 'cierre orden');
+  assert.equal(a.s.me.points, 1000);
+  host.cmd('next');
+  await until(() => a.s.item.type === 'pulsador' && b.s.item.type === 'pulsador' && host.s.item.type === 'pulsador', 'pulsador');
+  assert.ok(!('answer' in a.s) && host.s.answer === 'Lima');
+  a.send({ t: 'buzz' });
+  await until(() => b.s.buzz.length === 1, 'primero');
+  b.send({ t: 'buzz' });
+  await until(() => host.s.buzz.length === 2, 'segundo');
+  host.cmd('wrong');
+  await until(() => host.s.buzz.length === 1 && a.s.me.out, 'fallo');
+  a.send({ t: 'buzz' }); // ya no puede repetir
+  host.cmd('right');
+  await until(() => b.s.phase === 'reveal', 'acierto');
+  assert.equal(b.s.me.score, 2400);
+  assert.equal(b.s.me.won, true);
+  assert.equal(host.s.buzz.length, 1);
+  for (const c of [host, screen, a, b]) c.ws.close();
+});
+
+test('saltar de prueba no repite las jugadas, y un corte de wifi no cierra la pregunta', async () => {
+  const ev = await newEvent('bar', [1, 2, 3].map((n) => ({ ...quiz, text: `P${n}` }))), host = await socket({ role: 'host', id: ev.id });
+  const a = await player(ev, 'Eva'), b = await player(ev, 'Leo');
+  await until(() => host.s?.count === 2, 'jugadores');
+  const ids = host.s.list.map((i) => i.id);
+  for (const i of [2, 1]) { host.cmd('go', { id: ids[i] }); await until(() => host.s.item?.id === ids[i], `salto a ${i}`); }
+  assert.equal(host.s.next, null);
+  await until(() => a.s.item?.id === ids[1], 'pregunta');
+  b.ws.close();
+  await until(() => host.s.players.some((p) => !p.on), 'corte');
+  a.send({ t: 'answer', item: ids[1], value: 1 });
+  await new Promise((r) => setTimeout(r, 1000));
+  assert.equal(a.s.phase, 'open');
+  const b2 = await socket({ role: 'player', code: ev.code, token: b.token });
+  await until(() => b2.s?.phase === 'open', 'vuelta');
+  b2.send({ t: 'answer', item: ids[1], value: 1 });
+  await until(() => a.s.phase === 'reveal', 'cierre');
+  host.cmd('next');
+  await until(() => host.s.phase === 'end', 'final');
+  for (const c of [host, a, b2]) c.ws.close();
+});
+
+test('equipos añadidos tarde: se elige en el móvil y a quien falte se le asigna', async () => {
+  const ev = await newEvent('bar', [quiz]), url = `/api/eventos/${ev.id}`, host = await socket({ role: 'host', id: ev.id }), a = await player(ev, 'Eva'), b = await player(ev, 'Leo');
+  await until(() => host.s?.count === 2 && a.s, 'jugadores');
+  await call('PUT', url, { items: ev.items, config: { teams: ['Rojo', 'Azul'] } });
+  await until(() => a.s.teams.length === 2, 'equipos');
+  a.send({ t: 'team', team: 'Verde' }); a.send({ t: 'team', team: 'Rojo' });
+  await until(() => a.s.me.team === 'Rojo', 'elegido');
+  host.cmd('start');
+  await until(() => b.s.me.team === 'Azul', 'asignado');
+  for (const c of [host, a, b]) c.ws.close();
+});
+
+test('dos editores abiertos: el segundo no pisa al primero', async () => {
+  const ev = await newEvent('bar'), url = `/api/eventos/${ev.id}`, body = { title: 'X', items: [], rev: ev.rev };
+  assert.equal((await call('PUT', url, { ...body, tab: 'uno' })).status, 200);
+  assert.equal((await call('PUT', url, { ...body, tab: 'uno' })).status, 200); // reintento de la misma pestaña
+  assert.equal((await call('PUT', url, { ...body, tab: 'dos' })).status, 409);
+});
+
+test('modo automático: se cambia desde el mando y se guarda', async () => {
+  const ev = await newEvent('bar', [quiz]), host = await socket({ role: 'host', id: ev.id });
+  await until(() => host.s, 'mando');
+  host.cmd('auto', { v: true });
+  await until(() => host.s.auto, 'activado');
+  assert.equal((await call('GET', `/api/eventos/${ev.id}`)).body.config.auto, true);
+  host.ws.close();
+});
+
+test('diseño: se normaliza, llega a los móviles y conserva el logotipo', async () => {
+  const ev = await newEvent('boda'), url = `/api/eventos/${ev.id}`;
+  assert.equal(ev.config.look.theme, 'jardin');
+  const { image } = (await call('POST', `${url}/foto`, { photo: PNG })).body;
+  await call('PUT', url, { title: 'B', items: [], config: { look: { theme: 'gala', accent: '#ABCDEF', logo: image, welcome: 'Hola' } } });
+  assert.deepEqual((await call('GET', `/api/sala/${ev.code}`)).body.look, { theme: 'gala', accent: '#abcdef', logo: image, welcome: 'Hola' });
+  await call('PUT', url, { title: 'B', items: [], config: { look: { theme: 'constructor', accent: 'red;}', logo: '../../etc/passwd', welcome: 7 } } });
+  const look = (await call('GET', url)).body.config.look;
+  assert.deepEqual([look.theme, look.accent, look.logo], ['jardin', null, null]);
+});
+
+test('los temas se leen: contraste de texto y respuestas', () => {
+  for (const [k, t] of Object.entries(cat.TEMAS)) {
+    assert.ok(cat.contraste(t.fondo, t.texto) >= 4.5, `${k} fondo`);
+    assert.ok(cat.contraste(t.fondo2, t.texto) >= 4.5, `${k} fondo2`);
+    t.r.forEach(([bg, fg], i) => assert.ok(cat.contraste(bg, fg) >= 4.5, `${k} respuesta ${i}: ${cat.contraste(bg, fg).toFixed(2)}`));
+    for (const accent of [null, '#777777', '#ffffff', '#000000', '#ff0000', t.fondo]) {
+      const v = cat.variables({ theme: k, accent });
+      assert.ok(cat.contraste(v['--acento'], v['--sobre-acento']) >= 4, `${k} botón ${accent}`);
+      assert.ok(cat.contraste(v['--fondo'], v['--acento']) >= 1.6, `${k} se ve ${accent}`);
+      assert.ok(cat.contraste(v['--fondo'], v['--acento-texto']) >= 3, `${k} acento ${accent}`);
+    }
+  }
+});
+
+test('fotos en un ZIP que se puede abrir', async () => {
+  const ev = await newEvent('cumple');
+  await call('POST', `/api/aportar/${ev.contribToken}`, { kind: 'photo', author: 'Tía Ñ', photo: PNG });
+  const r = await fetch(`${base}/api/eventos/${ev.id}/fotos.zip`, { headers: { cookie } }), file = path.join(dir, 'f.zip');
+  assert.equal(r.status, 200);
+  fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()));
+  const out = execFileSync('python3', ['-c', 'import sys,zipfile;z=zipfile.ZipFile(sys.argv[1]);print(z.testzip(),len(z.namelist()))', file]).toString().trim();
+  assert.equal(out, 'None 1');
+});
+
+test('plantillas y biblioteca: todo lo que no es ejemplo se puede jugar', async () => {
+  for (const kind of Object.keys(cat.TIPOS)) for (const raw of template(kind, 'Ana')) {
+    const it = items.cleanItem(raw), why = items.issue(it);
+    assert.ok(!why || raw.sample, `${kind}: ${raw.text}: ${why}`);
+  }
+  for (const p of (await call('GET', '/api/biblioteca')).body) for (const it of p.items) {
+    const why = items.issue(items.cleanItem(it));
+    assert.ok(!why || it.sample, `${p.name}: ${it.text}: ${why}`);
+  }
 });
 
 test('un usuario no accede a eventos de otro, ni se acepta otro origen', async () => {

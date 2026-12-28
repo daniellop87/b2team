@@ -1,8 +1,8 @@
 {
-  "name": "ronda",
-  "version": "0.1.0",
+  "name": "haz-pina",
+  "version": "0.2.0",
   "private": true,
-  "description": "Concursos en directo para bares, celebraciones y empresas: pantalla grande y móviles",
+  "description": "Concursos en directo para bares, celebraciones y empresas, con pantalla grande y móviles",
   "type": "module",
   "engines": {
     "node": ">=22.13"
@@ -15,6 +15,9 @@
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^6.0.1",
+    "@fontsource-variable/bodoni-moda": "^6.0.0",
+    "@fontsource/bowlby-one": "^6.0.0",
+    "@fontsource/shrikhand": "^6.0.0",
     "express": "^5.3.0",
     "qrcode": "^1.5.4",
     "ws": "^8.23.4"
