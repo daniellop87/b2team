@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ronda: concursos en directo para bares, fiestas y empresas</title>
+<meta name="description" content="Proyecta un concurso en la pantalla de tu bar, tu boda o tu oficina. La gente juega con su móvil, sin instalar nada.">
+<meta name="theme-color" content="#0c3a2d">
+<link rel="icon" href="/icono.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/portada.css">
+<script type="module" src="/js/portada.js"></script>
+</head>
+<body>
+<header class="hero oscuro">
+  <nav><span class="marca">Ronda</span><a class="btn chico" href="/panel">Entrar en mi cuenta</a></nav>
+  <div class="rejilla">
+    <div class="mensaje">
+      <h1>Pon a toda la sala a jugar</h1>
+      <p>Tú proyectas el concurso y la gente contesta con su móvil. Para noches flojas en el bar, para el banquete y para la oficina.</p>
+      <form id="unirse">
+        <label for="codigo">¿Te han dado un código?</label>
+        <div><input id="codigo" class="codigo" name="codigo" maxlength="5" placeholder="ABC23" autocomplete="off" autocapitalize="characters" spellcheck="false" required><button class="btn fuerte">Jugar</button></div>
+        <p id="fallo" class="error" role="alert"></p>
+      </form>
+      <a class="btn" href="/entrar?nueva&amp;volver=/panel">Montar un concurso</a>
+    </div>
+    <div class="demo" id="demo" aria-label="Pregunta de muestra"></div>
+  </div>
+</header>
+<main>
+  <section class="usos">
+    <article><h2>Bares, pubs y cafeterías</h2><p>Quiz por mesas y bingo musical para los martes y los miércoles. Imprime el QR, déjalo en las mesas y llévalo todo desde tu móvil.</p><p class="ej">Bingo musical: los cartones salen solos en cada móvil y Ronda comprueba quién ha cantado línea.</p></article>
+    <article><h2>Bodas, cumpleaños y despedidas</h2><p>Los invitados mandan antes sus fotos, sus anécdotas y sus preguntas. Tú eliges las buenas y se proyectan como un concurso de la tele.</p><p class="ej">«¿A qué hora llegó Luis a su propia pedida?»</p></article>
+    <article><h2>Equipos de empresa</h2><p>Votaciones, respuestas libres y retos por equipos. Funciona igual en la sala de reuniones que por videollamada: la pregunta también se ve en el móvil.</p><p class="ej">«Describe tu semana con el título de una película»</p></article>
+  </section>
+  <section class="pasos"><h2>Cómo va</h2><ol><li><strong>Elige el tipo de evento.</strong> Empiezas con pruebas ya escritas y cambias las que quieras.</li><li><strong>Abre la pantalla en la tele.</strong> Sale el QR y el código para entrar. No hay que instalar nada.</li><li><strong>Llévalo desde tu móvil.</strong> Tú decides cuándo pasa cada pregunta y cuándo sale la clasificación.</li></ol></section>
+  <section class="precios"><h2>Precios</h2><p id="gratis"></p><div id="planes"></div></section>
+</main>
+<footer class="pie"><span class="marca">Ronda</span><a href="/entrar?nueva&amp;volver=/panel">Crear cuenta</a></footer>
+</body>
+</html>

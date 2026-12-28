@@ -1,0 +1,288 @@
+import http from 'node:http';
+import path from 'node:path';
+import express from 'express';
+import QRCode from 'qrcode';
+import { WebSocketServer } from 'ws';
+import { all, get, id, MEDIA_DIR, roomCode, run, tx } from './db.js';
+import { checkPassword, endSession, hashPassword, limiter, startSession, userOf } from './auth.js';
+import { cleanItem, issue, str } from './items.js';
+import { dropRoom, freshState, getRoom } from './live.js';
+import { MEDIA_RE, releaseMedia, saveImage } from './media.js';
+import { activeSub, capacityOf, checkout, handleHook, paymentsOn, portal, verify } from './pay.js';
+import { FREE_CAPACITY, PLANS } from './plans.js';
+import { template } from './templates.js';
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+const PUBLIC = path.join(ROOT, 'public');
+const MAX_CONTRIBS = 500;
+const KINDS = ['bar', 'fiesta', 'empresa'];
+const app = express();
+app.disable('x-powered-by');
+if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
+
+class Fail extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+const fail = (status, msg) => { throw new Fail(status, msg); };
+const baseUrl = (req) => (process.env.BASE_URL || `${req.protocol}://${req.headers.host}`).replace(/\/$/, '');
+const sameOrigin = (req) => {
+  const o = req.headers.origin;
+  if (!o) return true;
+  try { return new URL(o).host === req.headers.host || o === new URL(process.env.BASE_URL || 'http://x.invalid').origin; } catch { return false; }
+};
+
+app.use((req, res, next) => {
+  res.set({
+    'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
+  });
+  next();
+});
+
+// Stripe firma el cuerpo tal cual llega: va antes del parser JSON.
+app.post('/api/stripe', express.raw({ type: '*/*', limit: '1mb' }), (req, res) => {
+  if (!verify(req.body, req.headers['stripe-signature'])) return res.status(400).end();
+  handleHook(JSON.parse(req.body));
+  res.json({ ok: true });
+});
+
+app.use('/api', (req, _res, next) => { if (req.method !== 'GET' && !sameOrigin(req)) fail(403, 'Origen no permitido'); next(); });
+app.use('/api', express.json({ limit: '7mb' }));
+app.use('/api', (req, _res, next) => { req.body ??= {}; next(); });
+
+const auth = (req, _res, next) => { req.user = userOf(req); if (!req.user) fail(401, 'Entra con tu cuenta'); next(); };
+const owned = (req, _res, next) => {
+  req.ev = get('SELECT * FROM events WHERE id=? AND user_id=?', req.params.id, req.user.id);
+  if (!req.ev) fail(404, 'Ese evento no existe');
+  next();
+};
+
+// ---------- cuentas ----------
+const loginLimit = limiter(20, 15 * 60e3), signupLimit = limiter(20, 60 * 60e3);
+const pubUser = (u) => ({ name: u.name, email: u.email, billing: Boolean(u.stripe_customer) && paymentsOn,
+  subs: Object.keys(PLANS).filter((p) => PLANS[p].mode === 'subscription' && activeSub(u.id, p)) });
+
+app.post('/api/registro', async (req, res) => {
+  if (!signupLimit(req.ip)) fail(429, 'Demasiados intentos. Prueba dentro de un rato.');
+  const email = str(req.body.email, 200).toLowerCase(), name = str(req.body.name, 80), pass = String(req.body.password || '');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail(400, 'Revisa el correo');
+  if (!name) fail(400, 'Escribe un nombre');
+  if (pass.length < 8 || pass.length > 200) fail(400, 'La contraseña necesita al menos 8 caracteres');
+  const hash = await hashPassword(pass);
+  if (get('SELECT 1 x FROM users WHERE email=?', email)) fail(409, 'Ya hay una cuenta con ese correo. Entra con ella.');
+  const uid = id();
+  run('INSERT INTO users (id, email, name, pass, created) VALUES (?,?,?,?,?)', uid, email, name, hash, Date.now());
+  startSession(res, uid, req.secure);
+  res.json({ ok: true });
+});
+app.post('/api/entrar', async (req, res) => {
+  const email = str(req.body.email, 200).toLowerCase();
+  if (!loginLimit(`${req.ip}|${email}`)) fail(429, 'Demasiados intentos. Prueba dentro de un rato.');
+  const u = get('SELECT * FROM users WHERE email=?', email);
+  if (!(await checkPassword(String(req.body.password || '').slice(0, 200), u?.pass))) fail(401, 'El correo o la contraseña no coinciden');
+  startSession(res, u.id, req.secure);
+  res.json({ ok: true });
+});
+app.post('/api/salir', (req, res) => { endSession(req, res); res.json({ ok: true }); });
+app.get('/api/yo', auth, (req, res) => res.json(pubUser(req.user)));
+app.get('/api/planes', (_req, res) => res.json({ plans: PLANS, free: FREE_CAPACITY, paymentsOn }));
+
+// ---------- eventos ----------
+const itemsOf = (evId) => all('SELECT * FROM items WHERE event_id=? ORDER BY pos', evId).map((i) => ({ id: i.id, type: i.type, data: JSON.parse(i.data) }));
+const contribsOf = (evId) => all('SELECT * FROM contribs WHERE event_id=? ORDER BY created DESC', evId)
+  .map((c) => ({ id: c.id, author: c.author, kind: c.kind, status: c.status, image: c.media, ...JSON.parse(c.data) }));
+const fullEvent = (ev) => ({
+  id: ev.id, kind: ev.kind, title: ev.title, code: ev.code, contribToken: ev.contrib_token, config: JSON.parse(ev.config),
+  phase: JSON.parse(ev.state).phase, capacity: capacityOf(ev), players: get('SELECT COUNT(*) n FROM players WHERE event_id=?', ev.id).n,
+  items: itemsOf(ev.id).map((i) => ({ id: i.id, type: i.type, ...i.data, issue: issue(i) })), contribs: contribsOf(ev.id),
+});
+const insertItems = (evId, items) => items.slice(0, 100).forEach((raw, pos) => {
+  const { type, data } = cleanItem(raw);
+  run('INSERT INTO items (id, event_id, pos, type, data) VALUES (?,?,?,?,?)', id(), evId, pos, type, JSON.stringify(data));
+});
+const createEvent = (userId, kind, title, config, items) => tx(() => {
+  const evId = id();
+  run('INSERT INTO events (id, user_id, kind, title, code, contrib_token, config, state, created) VALUES (?,?,?,?,?,?,?,?,?)',
+    evId, userId, kind, title, roomCode(), id(9), JSON.stringify(config), JSON.stringify(freshState()), Date.now());
+  insertItems(evId, items);
+  return evId;
+});
+
+app.get('/api/eventos', auth, (req, res) => res.json(all(`SELECT e.*, (SELECT COUNT(*) FROM items WHERE event_id=e.id) items,
+    (SELECT COUNT(*) FROM contribs WHERE event_id=e.id AND status='pending') pending FROM events e WHERE user_id=? ORDER BY created DESC`, req.user.id)
+  .map((e) => ({ id: e.id, kind: e.kind, title: e.title, code: e.code, items: e.items, pending: e.pending, phase: JSON.parse(e.state).phase, capacity: capacityOf(e), created: e.created }))));
+app.post('/api/eventos', auth, (req, res) => {
+  const kind = req.body.kind, title = str(req.body.title, 80), who = str(req.body.who, 60);
+  if (!KINDS.includes(kind)) fail(400, 'Elige qué vas a montar');
+  if (!title) fail(400, 'Ponle un nombre');
+  res.json({ id: createEvent(req.user.id, kind, title, { teams: [] }, template(kind, who)) });
+});
+app.get('/api/eventos/:id', auth, owned, (req, res) => res.json(fullEvent(req.ev)));
+app.put('/api/eventos/:id', auth, owned, (req, res) => {
+  if (!['lobby', 'end'].includes(JSON.parse(req.ev.state).phase)) fail(409, 'El concurso está en directo. Termínalo para poder editarlo.');
+  const title = str(req.body.title, 80) || req.ev.title;
+  const teams = [...new Set((Array.isArray(req.body.teams) ? req.body.teams : []).map((t) => str(t, 24)).filter(Boolean))].slice(0, 20);
+  const before = itemsOf(req.ev.id).map((i) => i.data.image);
+  tx(() => {
+    run('UPDATE events SET title=?, config=? WHERE id=?', title, JSON.stringify({ teams }), req.ev.id);
+    run('DELETE FROM items WHERE event_id=?', req.ev.id);
+    insertItems(req.ev.id, Array.isArray(req.body.items) ? req.body.items : []);
+  });
+  before.forEach(releaseMedia);
+  getRoom(req.ev.id, false)?.reload();
+  res.json({ issues: itemsOf(req.ev.id).map(issue) });
+});
+app.post('/api/eventos/:id/duplicar', auth, owned, (req, res) => res.json({
+  id: createEvent(req.user.id, req.ev.kind, `${req.ev.title} (copia)`.slice(0, 80), JSON.parse(req.ev.config), itemsOf(req.ev.id).map((i) => ({ type: i.type, ...i.data }))) }));
+app.delete('/api/eventos/:id', auth, owned, (req, res) => {
+  const media = [...itemsOf(req.ev.id).map((i) => i.data.image), ...contribsOf(req.ev.id).map((c) => c.image)];
+  dropRoom(req.ev.id);
+  run('DELETE FROM events WHERE id=?', req.ev.id);
+  media.forEach(releaseMedia);
+  res.json({ ok: true });
+});
+app.post('/api/eventos/:id/foto', auth, owned, (req, res) => {
+  const image = saveImage(req.body.photo) || fail(400, 'No hemos podido leer esa imagen. Usa JPG, PNG o WebP.');
+  res.json({ image });
+});
+app.get('/api/eventos/:id/resultados.csv', auth, owned, (req, res) => {
+  // Las celdas que empiezan por = + - @ se ejecutarían como fórmula en Excel.
+  const cell = (v) => `"${String(v ?? '').replace(/^[=+\-@\t]/, "'$&").replace(/"/g, '""')}"`;
+  const rows = all('SELECT name, team, score FROM players WHERE event_id=? ORDER BY score DESC, joined', req.ev.id);
+  res.type('text/csv').attachment('resultados.csv').send(`\ufeff${[['Nombre', 'Equipo', 'Puntos'], ...rows.map((p) => [p.name, p.team, p.score])].map((r) => r.map(cell).join(';')).join('\r\n')}`);
+});
+app.patch('/api/eventos/:id/aportaciones/:cid', auth, owned, (req, res) => {
+  const c = get('SELECT * FROM contribs WHERE id=? AND event_id=?', req.params.cid, req.ev.id) || fail(404, 'Esa aportación ya no existe');
+  if (req.body.status === 'deleted') { run('DELETE FROM contribs WHERE id=?', c.id); releaseMedia(c.media); }
+  else if (['approved', 'pending'].includes(req.body.status)) run('UPDATE contribs SET status=? WHERE id=?', req.body.status, c.id);
+  else fail(400, 'Acción desconocida');
+  getRoom(req.ev.id, false)?.loadWall();
+  res.json({ ok: true });
+});
+
+// ---------- cobros ----------
+app.post('/api/pagar', auth, async (req, res) => {
+  if (!paymentsOn) fail(503, 'El pago en línea todavía no está activado');
+  const plan = Object.hasOwn(PLANS, req.body.plan) ? PLANS[req.body.plan] : fail(400, 'Ese plan no existe');
+  const ev = req.body.event ? get('SELECT * FROM events WHERE id=? AND user_id=?', String(req.body.event), req.user.id) : null;
+  if (plan.mode === 'payment' && !ev) fail(400, 'Elige para qué evento es');
+  if (plan.mode === 'payment' && ev.capacity >= plan.capacity) fail(409, 'Este evento ya tiene ese plan');
+  if (plan.mode === 'subscription' && activeSub(req.user.id, req.body.plan)) fail(409, 'Ya tienes esa suscripción');
+  res.json({ url: await checkout(req.user, req.body.plan, ev, baseUrl(req)) });
+});
+app.post('/api/facturacion', auth, async (req, res) => {
+  if (!paymentsOn || !req.user.stripe_customer) fail(400, 'Todavía no tienes pagos');
+  res.json({ url: await portal(req.user, baseUrl(req)) });
+});
+
+// ---------- público: jugar y aportar ----------
+// Límites altos a propósito: todo un bar o un banquete sale a internet con la misma IP.
+const lookLimit = limiter(1500, 10 * 60e3), joinLimit = limiter(600, 10 * 60e3), contribLimit = limiter(400, 10 * 60e3);
+const byCode = (c) => get('SELECT * FROM events WHERE code=?', str(c, 10).toUpperCase());
+
+app.get('/api/sala/:code', (req, res) => {
+  if (!lookLimit(req.ip)) fail(429, 'Demasiados intentos. Prueba en unos minutos.');
+  const ev = byCode(req.params.code) || fail(404, 'No hay ningún concurso con ese código');
+  res.json({ title: ev.title, code: ev.code, teams: JSON.parse(ev.config).teams });
+});
+app.post('/api/sala/:code/unirse', (req, res) => {
+  if (!joinLimit(req.ip)) fail(429, 'Demasiados intentos. Prueba en unos minutos.');
+  const ev = byCode(req.params.code) || fail(404, 'No hay ningún concurso con ese código');
+  const room = getRoom(ev.id), name = str(req.body.name, 20), teams = room.ev.config.teams;
+  if (!name) fail(400, 'Escribe tu nombre');
+  if (room.state.phase === 'end') fail(409, 'Este concurso ya ha terminado');
+  if (teams.length && !teams.includes(req.body.team)) fail(400, 'Elige tu equipo');
+  if ([...room.players.values()].some((p) => p.name.toLowerCase() === name.toLowerCase())) fail(409, 'Ese nombre ya está cogido. Prueba con otro.');
+  if (room.players.size >= capacityOf(ev)) fail(409, 'La sala está llena. Avisa a quien organiza.');
+  const p = { id: id(), event_id: ev.id, token: id(24), name, team: teams.length ? req.body.team : null, score: 0, joined: Date.now() };
+  run('INSERT INTO players (id, event_id, token, name, team, score, joined) VALUES (?,?,?,?,?,?,?)', p.id, p.event_id, p.token, p.name, p.team, 0, p.joined);
+  room.addPlayer(p);
+  res.json({ token: p.token });
+});
+
+const byToken = (t) => get('SELECT * FROM events WHERE contrib_token=?', String(t)) || fail(404, 'Este enlace ya no funciona. Pide uno nuevo a quien organiza.');
+app.get('/api/aportar/:token', (req, res) => { const ev = byToken(req.params.token); res.json({ title: ev.title, kind: ev.kind }); });
+app.post('/api/aportar/:token', (req, res) => {
+  if (!contribLimit(req.ip)) fail(429, 'Demasiados envíos seguidos. Prueba en unos minutos.');
+  const ev = byToken(req.params.token), b = req.body, author = str(b.author, 40), text = str(b.text, 240);
+  if (!author) fail(400, 'Escribe tu nombre');
+  if (!['photo', 'anecdote', 'question'].includes(b.kind)) fail(400, 'Elige qué quieres mandar');
+  if (get('SELECT COUNT(*) n FROM contribs WHERE event_id=?', ev.id).n >= MAX_CONTRIBS) fail(409, 'El álbum está completo. ¡Gracias igualmente!');
+  const data = { text };
+  if (b.kind === 'question') {
+    data.options = (Array.isArray(b.options) ? b.options : []).map((o) => str(o, 80)).filter(Boolean).slice(0, 4);
+    if (!text || data.options.length < 2) fail(400, 'Escribe la pregunta, la respuesta buena y al menos una falsa');
+  } else if (b.kind === 'anecdote' && !text) fail(400, 'Cuenta la anécdota');
+  const media = b.kind === 'photo' ? saveImage(b.photo) || fail(400, 'No hemos podido leer esa foto. Prueba con otra.') : null;
+  run('INSERT INTO contribs (id, event_id, author, kind, data, media, status, created) VALUES (?,?,?,?,?,?,?,?)', id(), ev.id, author, b.kind, JSON.stringify(data), media, 'pending', Date.now());
+  res.json({ ok: true });
+});
+
+const qr = async (res, url) => res.type('svg').set('Cache-Control', 'no-cache').send(await QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#10231c', light: '#ffffff' } }));
+app.get('/qr/jugar/:code', (req, res) => (/^[A-Z0-9]{5}$/.test(req.params.code) ? qr(res, `${baseUrl(req)}/j/${req.params.code}`) : fail(404, 'No existe')));
+app.get('/qr/aportar/:token', (req, res) => (/^[a-f0-9]{18}$/.test(req.params.token) ? qr(res, `${baseUrl(req)}/aportar/${req.params.token}`) : fail(404, 'No existe')));
+
+// ---------- ficheros y páginas ----------
+app.use('/media', (req, _res, next) => (MEDIA_RE.test(req.path.slice(1)) ? next() : fail(404, 'No existe')), express.static(MEDIA_DIR, { immutable: true, maxAge: '30d' }));
+app.use('/fuentes', express.static(path.join(ROOT, 'node_modules/@fontsource-variable/archivo/files'), { immutable: true, maxAge: '365d' }));
+app.use(express.static(PUBLIC, { index: false }));
+const page = (file) => (_req, res) => res.sendFile(path.join(PUBLIC, file));
+app.get('/', page('index.html'));
+for (const [route, file] of [['/entrar', 'entrar'], ['/panel', 'panel'], ['/evento/:id', 'evento'], ['/directo/:id', 'directo'],
+  ['/pantalla/:code', 'pantalla'], ['/j/:code', 'jugar'], ['/aportar/:token', 'aportar'], ['/cartel/:id', 'cartel']]) app.get(route, page(`${file}.html`));
+
+app.use((req) => fail(404, 'Esta página no existe'));
+app.use((err, req, res, _next) => {
+  const status = err.status || 500;
+  if (status >= 500 && !(err instanceof Fail)) console.error(err);
+  const msg = err instanceof Fail ? err.message : status === 413 ? 'La foto pesa demasiado' : status < 500 ? 'Petición no válida' : 'Algo ha fallado. Prueba otra vez.';
+  if (req.path.startsWith('/api')) return res.status(status).json({ error: msg });
+  res.status(status).type('text').send(msg);
+});
+
+// ---------- tiempo real ----------
+export const server = http.createServer(app);
+const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
+server.on('upgrade', (req, socket, head) => {
+  socket.on('error', () => socket.destroy());
+  if (req.url !== '/ws' || !sameOrigin(req)) return socket.destroy();
+  wss.handleUpgrade(req, socket, head, (ws) => connect(ws, req));
+});
+
+function connect(ws, req) {
+  let sock = null, room = null, budget = 40;
+  ws.alive = true;
+  const refill = setInterval(() => { budget = 40; }, 5000);
+  const hello = setTimeout(() => { if (!sock) ws.close(4000, 'sin saludo'); }, 10000);
+  ws.on('pong', () => { ws.alive = true; });
+  ws.on('error', () => ws.terminate());
+  ws.on('message', (raw) => {
+    if (--budget < 0) return ws.close(4008, 'demasiados mensajes');
+    let m;
+    try { m = JSON.parse(raw); } catch { return; }
+    if (!m || typeof m !== 'object') return;
+    try {
+      if (!sock) {
+        if (m.t !== 'hello') return;
+        let ev = null, playerId = null;
+        if (m.role === 'host') { const u = userOf(req); ev = u && get('SELECT * FROM events WHERE id=? AND user_id=?', String(m.id), u.id); }
+        else if (m.role === 'screen') ev = byCode(m.code);
+        else if (m.role === 'player') {
+          const p = get('SELECT id, event_id FROM players WHERE token=?', String(m.token));
+          ev = p && get('SELECT * FROM events WHERE id=? AND code=?', p.event_id, str(m.code, 10));
+          playerId = ev ? p.id : null;
+        }
+        if (!ev) { ws.send('{"t":"gone"}'); return ws.close(4004, 'no existe'); }
+        clearTimeout(hello);
+        sock = { ws, role: m.role, playerId, last: null };
+        room = getRoom(ev.id);
+        room.attach(sock);
+      } else if (sock.role === 'host' && m.t === 'cmd') room.command(m);
+      else if (sock.role === 'player' && sock.playerId && m.t === 'answer') room.answer(sock.playerId, m);
+      else if (sock.role === 'player' && sock.playerId && m.t === 'claim') { const text = room.claim(sock.playerId, m); if (text) ws.send(JSON.stringify({ t: 'toast', text })); }
+    } catch (e) { console.error(e); }
+  });
+  ws.on('close', () => { clearInterval(refill); clearTimeout(hello); if (room && !room.dead) room.detach(sock); });
+}
+setInterval(() => { for (const ws of wss.clients) { if (!ws.alive) ws.terminate(); else { ws.alive = false; ws.ping(); } } }, 25000).unref();
+
+const port = Number(process.env.PORT ?? 3000);
+server.listen(port, () => console.log(`Ronda en http://localhost:${server.address().port} · cobros ${paymentsOn ? 'activados' : 'desactivados'}`));
