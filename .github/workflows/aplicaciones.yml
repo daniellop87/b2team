@@ -87,6 +87,7 @@ jobs:
           id=$(xcrun simctl list devices available -j | node -e 'const d=JSON.parse(require("fs").readFileSync(0)).devices;const l=Object.keys(d).filter(k=>/iOS/.test(k)).sort().reverse().flatMap(k=>d[k]).filter(x=>/^iPhone/.test(x.name));console.log(l[0].udid)')
           xcodebuild test -project ios/HazPina.xcodeproj -scheme HazPina -destination "id=$id" -derivedDataPath ios/build -resultBundlePath ios/build/partida.xcresult CODE_SIGNING_ALLOWED=NO | tail -60; r=${PIPESTATUS[0]}
           xcrun xcresulttool export attachments --path ios/build/partida.xcresult --output-path capturas || true
+          echo '--- mando'; cat anfitrion.log; echo '--- servidor'; cat servidor.log
           exit $r
       - uses: actions/upload-artifact@v4
         if: always()

@@ -97,9 +97,9 @@ export async function shrink(file, { max = 1600, png = false } = {}) {
 export let clock = 0; // diferencia entre el reloj del servidor y el de este aparato
 // Órdenes del mando que se pueden repetir al volver la conexión: llevan el número de paso y el servidor ignora las atrasadas.
 const REPETIBLES = ['start', 'next', 'go', 'reveal', 'draw', 'song', 'right', 'wrong'];
-const LATIDO = 4000, MUDO = 6000;
+const LATIDO = 4000;
 export function connect(hello, { state, gone, other, alAbrir }) {
-  let ws, tries = 0, over = false, timer, last, crudo, repite = false, adelanto, pregunta = 0, abriendo = 0;
+  let ws, tries = 0, over = false, timer, last, crudo, repite = false, adelanto, pregunta = 0, mudos = 0, abriendo = 0;
   let pend = null; // lo último enviado que el servidor aún no ha confirmado
   let muestras = [], visto = { k: '', t: 0 };
   const offline = h('div', { class: 'sinred', role: 'status', hidden: true });
@@ -132,7 +132,7 @@ export function connect(hello, { state, gone, other, alAbrir }) {
   function llega(e) {
     const m = JSON.parse(e.data);
     if (m.t === 'p') {
-      pregunta = 0;
+      pregunta = mudos = 0;
       // La diferencia de relojes sale de la muestra más rápida, que es la menos deformada por la red.
       const red = Date.now() - m.c;
       muestras = [...muestras, { red, dif: m.now + red / 2 - Date.now() }].slice(-10);
@@ -162,16 +162,17 @@ export function connect(hello, { state, gone, other, alAbrir }) {
   function corta() { const w = ws; w.onopen = w.onmessage = w.onclose = null; w.close(); cae(); }
   function open() {
     clearTimeout(timer);
-    abriendo = Date.now(); pregunta = 0; muestras = [];
+    abriendo = Date.now(); pregunta = mudos = 0; muestras = [];
     ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
     ws.onopen = () => { repite = true; manda({ t: 'hello', ...hello }); alAbrir?.(manda); const w = ws; [50, 400, 900].forEach((ms) => setTimeout(() => { if (w === ws && abierta()) late(); }, ms)); };
     ws.onmessage = llega;
     ws.onclose = cae;
   }
   open();
+  // Dos avisos seguidos sin respuesta. Contar segundos fallaría si es el propio móvil el que ha estado parado.
   setInterval(() => {
     if (over) return;
-    if (abierta()) { if (pregunta && Date.now() - pregunta > MUDO) corta(); else late(); } else if (ws.readyState === 0 && Date.now() - abriendo > 10000) corta();
+    if (abierta()) { if (pregunta && ++mudos >= 2) corta(); else late(); } else if (ws.readyState === 0 && Date.now() - abriendo > 10000) corta();
   }, LATIDO);
   const vuelve = () => {
     if (document.hidden || over) return;

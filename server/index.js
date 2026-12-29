@@ -366,18 +366,19 @@ server.on('upgrade', (req, socket, head) => {
 });
 
 // Medir la red de cada aparato sirve para repartir bien los turnos, y para soltar pronto a quien se ha quedado sin conexión.
-const LATIDO = 4000, CALLADO = 20000;
-const late = (ws) => { ws.pingEn = Date.now(); ws.ping(String(ws.pingEn)); };
+// Se cuentan avisos sin contestar, no segundos: si quien se queda parado es el servidor, al volver no echa a toda la sala.
+const LATIDO = Number(process.env.LATIDO_MS ?? 4000), CALLADO = 5;
+const late = (ws) => { ws.callado++; ws.pingEn = Date.now(); ws.ping(String(ws.pingEn)); };
 const MAX_TELES = 30, MAX_COPIAS = 6;
 
 function connect(ws, req) {
   let sock = null, room = null, budget = 40, espera = ipDe(req);
   sinSaludo.set(espera, (sinSaludo.get(espera) || 0) + 1);
   const saluda = () => { if (!espera) return; const n = sinSaludo.get(espera) - 1; if (n > 0) sinSaludo.set(espera, n); else sinSaludo.delete(espera); espera = null; };
-  ws.oido = Date.now(); ws.red = [];
+  ws.callado = 0; ws.red = [];
   const refill = setInterval(() => { budget = 40; }, 5000);
   const hello = setTimeout(() => { if (!sock) ws.close(4000, 'sin saludo'); }, 10000);
-  ws.on('pong', (d) => { ws.oido = Date.now(); if (String(d) === String(ws.pingEn)) { ws.red.push(ws.oido - ws.pingEn); if (ws.red.length > 6) ws.red.shift(); } });
+  ws.on('pong', (d) => { ws.callado = 0; if (String(d) === String(ws.pingEn)) { ws.red.push(Date.now() - ws.pingEn); if (ws.red.length > 6) ws.red.shift(); } });
   ws.on('error', () => ws.terminate());
   ws.on('message', (raw) => {
     if (--budget < 0) return ws.close(4008, 'demasiados mensajes');
@@ -419,7 +420,7 @@ function connect(ws, req) {
   });
   ws.on('close', () => { saluda(); clearInterval(refill); clearTimeout(hello); if (room && !room.dead) room.detach(sock); });
 }
-setInterval(() => { for (const ws of wss.clients) { if (Date.now() - ws.oido > CALLADO) ws.terminate(); else if (ws.vigente && !ws.vigente()) ws.close(1012, 'sesión cerrada'); else late(ws); } }, LATIDO).unref();
+setInterval(() => { for (const ws of wss.clients) { if (ws.callado > CALLADO) ws.terminate(); else if (ws.vigente && !ws.vigente()) ws.close(1012, 'sesión cerrada'); else late(ws); } }, LATIDO).unref();
 
 sweepMedia();
 setInterval(() => { try { sweepMedia(); } catch (e) { console.error(e); } }, 6 * 3600e3).unref();
