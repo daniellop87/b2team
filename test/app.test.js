@@ -208,6 +208,37 @@ test('a ojo, orden y pulsador en directo', async () => {
   for (const c of [host, screen, a, b]) c.ws.close();
 });
 
+test('la red lenta no quita el turno ni los puntos, y mentir sobre la hora tiene tope', async () => {
+  const ev = await newEvent('bar', [{ type: 'pulsador', text: '¿Capital?', answer: 'Lima' }, { ...quiz, time: 5 }]);
+  const host = await socket({ role: 'host', id: ev.id }), a = await player(ev, 'Eva'), b = await player(ev, 'Leo'), c = await player(ev, 'Iris');
+  await until(() => host.s?.count === 3 && c.s, 'jugadores');
+  const red = (pid, ms) => { for (const s of live.getRoom(ev.id).sockets) if (s.playerId === pid) Object.defineProperty(s.ws, 'red', { value: [ms] }); };
+  const ids = Object.fromEntries(host.s.players.map((p) => [p.name, p.id]));
+  red(ids.Eva, 300); red(ids.Leo, 10); red(ids.Iris, 10);
+  host.cmd('start');
+  await until(() => [a, b, c].every((x) => x.s.phase === 'open'), 'pulsador');
+  const item = a.s.item.id, t = Date.now();
+  // Lo de Leo llega primero, pero Eva pulsó 100 ms antes con una red de 300. Iris miente: dice que pulsó hace un minuto.
+  b.send({ t: 'buzz', item, at: t }); c.send({ t: 'buzz', item, at: t - 60000 });
+  await new Promise((r) => setTimeout(r, 40));
+  a.send({ t: 'buzz', item, at: t - 100 });
+  await until(() => host.s.buzz.length === 3, 'los tres');
+  assert.deepEqual(host.s.buzz.map((x) => x.name), ['Eva', 'Iris', 'Leo']);
+  host.cmd('wrong');
+  await until(() => host.s.buzz[0].name === 'Iris', 'pasa el turno');
+  host.cmd('reveal');
+  await until(() => host.s.phase === 'reveal', 'cierre');
+  host.cmd('next');
+  await until(() => [a, b, c].every((x) => x.s.item.type === 'quiz' && x.s.phase === 'open'), 'pregunta');
+  const q = a.s.item.id;
+  await new Promise((r) => setTimeout(r, 400));
+  b.send({ t: 'answer', item: q, value: 1, ms: 400 }); a.send({ t: 'answer', item: q, value: 1, ms: 100 }); c.send({ t: 'answer', item: q, value: 1, ms: 0 });
+  await until(() => a.s.phase === 'reveal', 'resultado');
+  assert.ok(a.s.me.points > b.s.me.points + 20, 'los 300 ms de red de Eva no cuentan');
+  assert.ok(c.s.me.points < b.s.me.points + 20, 'decir que se tardó cero no regala más que el margen de su red');
+  for (const x of [host, a, b, c]) x.ws.close();
+});
+
 test('saltar de prueba no repite las jugadas, y un corte de wifi no cierra la pregunta', async () => {
   const ev = await newEvent('bar', [1, 2, 3].map((n) => ({ ...quiz, text: `P${n}` }))), host = await socket({ role: 'host', id: ev.id });
   const a = await player(ev, 'Eva'), b = await player(ev, 'Leo');
@@ -333,4 +364,65 @@ test('Stripe: firma obligatoria, y el pago sube el aforo', async () => {
   assert.equal(await cap(), 150);
   await hook('customer.subscription.deleted', sub('canceled'), 9);
   assert.equal(await cap(), 50);
+});
+
+test('imágenes tramposas, cuerpos enormes y ficheros comprimidos', async () => {
+  const { medidas, saveImage } = await import('../server/media.js');
+  const png = Buffer.from(PNG.split(',')[1], 'base64');
+  assert.deepEqual(medidas(png, 'png'), [1, 1]);
+  assert.ok(saveImage(PNG));
+  const bomba = Buffer.from(png); bomba.writeUInt32BE(60000, 16); bomba.writeUInt32BE(60000, 20);
+  assert.equal(saveImage(bomba.toString('base64')), null);
+  assert.equal(saveImage(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(100, 0xff)]).toString('base64')), null);
+  assert.equal((await call('POST', '/api/entrar', { email: 'x', password: 'x'.repeat(2e6) })).status, 413);
+  assert.equal((await call('POST', '/api/aportar/no-existe', { photo: 'x'.repeat(2e6) })).status, 404);
+  assert.equal((await call('POST', '/api/eventos/x/foto', { photo: 'x'.repeat(2e6) }, { cookie: '' })).status, 401);
+  const html = await (await fetch(`${base}/j/ABCDE`)).text(), src = /src="(\/js\/jugar\.js\?v=\w+)"/.exec(html)[1];
+  assert.match(html, /modulepreload" href="\/js\/comun\.js\?v=/);
+  assert.equal((await fetch(base + src, { headers: { 'accept-encoding': 'gzip, deflate, br, zstd' } })).headers.get('content-encoding'), 'br');
+  const r = await fetch(base + src, { headers: { 'accept-encoding': 'br' } }), v = src.split('?')[1];
+  assert.equal(r.headers.get('content-encoding'), 'br');
+  assert.match(r.headers.get('cache-control'), /immutable/);
+  const js = await r.text();
+  for (const m of js.matchAll(/from\s*"(\.[^"]+)"/g)) assert.ok(m[1].endsWith(`?${v}`), m[1]);
+  assert.equal((await fetch(base + src, { headers: { 'accept-encoding': 'br', 'if-none-match': r.headers.get('etag') } })).status, 304);
+});
+
+test('nadie desde fuera puede llenar el estado, la memoria ni echar a la tele de la casa', async () => {
+  const { claveIp } = await import('../server/auth.js');
+  assert.deepEqual(['2001:db8:0:1::5', '2001:db8:0:1:ffff:a:b:c', '::ffff:10.0.0.1', '10.0.0.1', '::1'].map(claveIp), ['2001:db8:0:1', '2001:db8:0:1', '::ffff:10.0.0.1', '10.0.0.1', '0:0:0:0']);
+  const ev = await newEvent('bar', [{ type: 'nube', text: '¿Una palabra?', time: 30 }]);
+  const host = await socket({ role: 'host', id: ev.id }), a = await player(ev, 'Eva'), b = await player(ev, 'Leo');
+  await until(() => host.s?.count === 2, 'jugadores');
+  host.cmd('start');
+  await until(() => a.s.phase === 'open' && b.s.phase === 'open', 'nube');
+  a.send({ t: 'answer', item: a.s.item.id, vuelta: a.s.vuelta - 1, value: 'vieja' });
+  a.send({ t: 'answer', item: a.s.item.id, vuelta: a.s.vuelta, value: 'risa' });
+  await until(() => host.s.texts?.length === 1, 'respuesta');
+  assert.equal(host.s.texts[0].text, 'risa');
+  host.cmd('hide', { id: 'x'.repeat(3000) }); host.cmd('hide', { id: host.s.texts[0].id }); host.cmd('hide', { id: host.s.texts[0].id });
+  await until(() => host.s.texts.length === 0, 'oculta');
+  assert.equal(live.getRoom(ev.id).state.hidden.length, 1);
+  // Treinta pantallas ajenas ocupan el cupo: la siguiente ajena no entra, la de quien organiza sí.
+  const mia = cookie; cookie = '';
+  const ajenas = await Promise.all(Array.from({ length: 30 }, () => socket({ role: 'screen', code: ev.code })));
+  await until(() => ajenas.every((x) => x.s), 'pantallas');
+  const otra = await socket({ role: 'screen', code: ev.code }); let cierre; otra.ws.on('close', (c) => { cierre = c; });
+  await until(() => cierre === 4009, 'rechazo'); cookie = mia;
+  const tele = await socket({ role: 'screen', code: ev.code });
+  await until(() => tele.s, 'la tele de la casa');
+  for (const x of [host, a, b, tele, ...ajenas]) x.ws.close();
+});
+
+test('el álbum tiene un tope por persona, y se limpia de una vez', async () => {
+  const ev = await newEvent('boda'), manda = (galleta) => call('POST', `/api/aportar/${ev.contribToken}`, { kind: 'anecdote', author: 'X', text: 'Hola' }, { cookie: galleta });
+  const r = await manda(''), galleta = r.headers.get('set-cookie').split(';')[0];
+  for (let i = 0; i < 39; i++) assert.equal((await manda(galleta)).status, 200);
+  assert.equal((await manda(galleta)).status, 429);
+  assert.equal((await manda('')).status, 200);
+  assert.equal((await call('POST', `/api/eventos/${ev.id}/enlace`, {}, { cookie: '' })).status, 401);
+  assert.equal((await call('POST', `/api/eventos/${ev.id}/enlace`, {})).status, 200);
+  const n = (await call('GET', `/api/eventos/${ev.id}`)).body;
+  assert.equal(n.contribs.length, 0); assert.notEqual(n.contribToken, ev.contribToken);
+  assert.equal((await manda('')).status, 404);
 });

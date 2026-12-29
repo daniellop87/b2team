@@ -5,13 +5,13 @@ import { pipeline, Readable } from 'node:stream';
 import express from 'express';
 import QRCode from 'qrcode';
 import { WebSocketServer } from 'ws';
-import { all, get, id, MEDIA_DIR, roomCode, run, tx } from './db.js';
-import { checkPassword, endSession, hashPassword, limiter, newReset, setPassword, startSession, useReset, userOf } from './auth.js';
+import { all, asegura, get, id, MEDIA_DIR, roomCode, run, tx } from './db.js';
+import { checkPassword, claveIp, endSession, hashPassword, limiter, newReset, setPassword, startSession, useReset, userOf } from './auth.js';
 import { correoClave, correoOn } from './correo.js';
 import { esc, LEGAL, legalOk, paginaLegal } from './legal.js';
 import { cleanAvatar, cleanConfig, cleanItem, issue, str } from './items.js';
 import { MARCA, TIPOS } from '../public/js/catalogo.js';
-import { adaptados } from './estaticos.js';
+import { adaptados, comprimido, pagina } from './estaticos.js';
 import { zip } from './zip.js';
 import { dropRoom, freshState, getRoom } from './live.js';
 import { MEDIA_RE, releaseMedia, saveImage, sweepMedia } from './media.js';
@@ -28,6 +28,7 @@ if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
 
 class Fail extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const fail = (status, msg) => { throw new Fail(status, msg); };
+const ipDe = (req) => claveIp(req.ip);
 const baseUrl = (req) => (process.env.BASE_URL || `${req.protocol}://${req.headers.host}`).replace(/\/$/, '');
 // Las tiendas exigen su propio sistema de cobro: desde las aplicaciones no se vende nada ni se enseñan precios.
 const enApp = (req) => /HazPinaApp\//.test(req.headers['user-agent'] || '');
@@ -38,8 +39,11 @@ const sameOrigin = (req) => {
 };
 
 app.use((req, res, next) => {
+  // Safari antiguo no entiende que 'self' incluye la conexión en directo: se le dice la dirección exacta.
+  const host = /^[\w.:[\]-]+$/.test(req.headers.host || '') ? `ws://${req.headers.host} wss://${req.headers.host}` : '';
   res.set({
-    'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    'Content-Security-Policy': `default-src 'self'; object-src 'none'; img-src 'self' data: blob:; connect-src 'self' ${host}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
+    'Permissions-Policy': 'camera=(self), microphone=(), geolocation=(), payment=()', 'Cross-Origin-Opener-Policy': 'same-origin',
     'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
   });
   if (req.secure) res.set('Strict-Transport-Security', 'max-age=31536000');
@@ -52,11 +56,21 @@ app.get('/salud', (_req, res) => { get('SELECT 1 x'); res.json({ ok: true }); })
 app.post('/api/stripe', express.raw({ type: '*/*', limit: '1mb' }), (req, res) => {
   if (!verify(req.body, req.headers['stripe-signature'])) return res.status(400).end();
   handleHook(JSON.parse(req.body));
+  asegura();
   res.json({ ok: true });
 });
 
 app.use('/api', (req, _res, next) => { if (req.method !== 'GET' && !sameOrigin(req)) fail(403, 'Origen no permitido'); next(); });
-app.use('/api', express.json({ limit: '7mb' }));
+// Solo las fotos pueden pesar, y antes de leerlas se mira si quien las manda puede hacerlo.
+const contribLimit = limiter(400, 10 * 60e3), json = express.json({ limit: '1mb' }), jsonFoto = express.json({ limit: '7mb' });
+const byToken = (t) => get('SELECT * FROM events WHERE contrib_token=?', String(t)) || fail(404, 'Este enlace ya no funciona. Pide uno nuevo a quien organiza.');
+app.use('/api', (req, res, next) => {
+  const [, foto, token] = /^\/(?:(eventos\/[^/]+\/foto)|aportar\/([^/]+))$/.exec(req.path) || [];
+  if (req.method !== 'POST' || !(foto || token)) return json(req, res, next);
+  if (foto && !userOf(req)) fail(401, 'Entra con tu cuenta');
+  if (token) { if (!contribLimit(ipDe(req))) fail(429, 'Demasiados envíos seguidos. Prueba en unos minutos.'); byToken(token); }
+  jsonFoto(req, res, next);
+});
 app.use('/api', (req, _res, next) => { req.body ??= {}; next(); });
 
 const auth = (req, _res, next) => { req.user = userOf(req); if (!req.user) fail(401, 'Entra con tu cuenta'); next(); };
@@ -67,13 +81,13 @@ const owned = (req, _res, next) => {
 };
 
 // ---------- cuentas ----------
-const loginLimit = limiter(20, 15 * 60e3), signupLimit = limiter(20, 60 * 60e3), resetLimit = limiter(10, 60 * 60e3), resetMail = limiter(3, 60 * 60e3);
+const loginLimit = limiter(20, 15 * 60e3), loginIp = limiter(150, 15 * 60e3), subeLimit = limiter(400e6, 24 * 60 * 60e3), creaLimit = limiter(100, 60 * 60e3), signupLimit = limiter(20, 60 * 60e3), resetLimit = limiter(10, 60 * 60e3), resetMail = limiter(3, 60 * 60e3);
 const goodPass = (p) => { const pass = String(p || ''); return pass.length < 8 || pass.length > 200 ? fail(400, 'La contraseña necesita al menos 8 caracteres') : pass; };
 const pubUser = (u) => ({ name: u.name, email: u.email, billing: Boolean(u.stripe_customer) && paymentsOn,
   subs: Object.keys(PLANS).filter((p) => PLANS[p].mode === 'subscription' && activeSub(u.id, p)) });
 
 app.post('/api/registro', async (req, res) => {
-  if (!signupLimit(req.ip)) fail(429, 'Demasiados intentos. Prueba dentro de un rato.');
+  if (!signupLimit(ipDe(req))) fail(429, 'Demasiados intentos. Prueba dentro de un rato.');
   const email = str(req.body.email, 200).toLowerCase(), name = str(req.body.name, 80), pass = goodPass(req.body.password);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail(400, 'Revisa el correo');
   if (!name) fail(400, 'Escribe un nombre');
@@ -83,11 +97,12 @@ app.post('/api/registro', async (req, res) => {
   const uid = id();
   run('INSERT INTO users (id, email, name, pass, created, terms) VALUES (?,?,?,?,?,?)', uid, email, name, hash, Date.now(), Date.now());
   startSession(res, uid, req.secure);
+  asegura();
   res.json({ ok: true });
 });
 app.post('/api/entrar', async (req, res) => {
   const email = str(req.body.email, 200).toLowerCase();
-  if (!loginLimit(`${req.ip}|${email}`)) fail(429, 'Demasiados intentos. Prueba dentro de un rato.');
+  if (!loginIp(ipDe(req)) || !loginLimit(`${ipDe(req)}|${email}`)) fail(429, 'Demasiados intentos. Prueba dentro de un rato.');
   const u = get('SELECT * FROM users WHERE email=?', email);
   if (!(await checkPassword(String(req.body.password || '').slice(0, 200), u?.pass))) fail(401, 'El correo o la contraseña no coinciden');
   startSession(res, u.id, req.secure);
@@ -95,17 +110,18 @@ app.post('/api/entrar', async (req, res) => {
 });
 app.post('/api/olvido', (req, res) => {
   if (!correoOn) fail(503, 'Ahora mismo no podemos mandar correos. Escríbenos y te ayudamos.');
-  if (!resetLimit(req.ip)) fail(429, 'Demasiados intentos. Prueba dentro de un rato.');
+  if (!resetLimit(ipDe(req))) fail(429, 'Demasiados intentos. Prueba dentro de un rato.');
   const email = str(req.body.email, 200).toLowerCase(), u = get('SELECT id, email FROM users WHERE email=?', email);
   // La respuesta es siempre la misma y no espera al envío: no revela si el correo tiene cuenta.
   if (u && resetMail(u.id)) correoClave(u.email, newReset(u.id)).catch((e) => console.error('Correo:', e.message));
   res.json({ ok: true });
 });
 app.post('/api/clave', async (req, res) => {
-  if (!resetLimit(req.ip)) fail(429, 'Demasiados intentos. Prueba dentro de un rato.');
+  if (!resetLimit(ipDe(req))) fail(429, 'Demasiados intentos. Prueba dentro de un rato.');
   const pass = goodPass(req.body.password), uid = useReset(req.body.token) || fail(400, 'Ese enlace ha caducado o ya se ha usado. Pide otro.');
   await setPassword(uid, pass);
   startSession(res, uid, req.secure);
+  asegura();
   res.json({ ok: true });
 });
 // Antes de borrar algo que se puede estar pagando en otra pestaña, se cierra ese pago.
@@ -123,6 +139,7 @@ app.post('/api/cuenta/clave', auth, async (req, res) => {
   await confirmPass(req);
   await setPassword(req.user.id, nueva);
   startSession(res, req.user.id, req.secure);
+  asegura();
   res.json({ ok: true });
 });
 app.post('/api/cuenta/borrar', auth, async (req, res) => {
@@ -151,13 +168,13 @@ const insertItems = (evId, items) => items.slice(0, 100).forEach((raw, pos) => {
   const { type, data } = cleanItem(raw);
   run('INSERT INTO items (id, event_id, pos, type, data) VALUES (?,?,?,?,?)', id(), evId, pos, type, JSON.stringify(data));
 });
-const createEvent = (userId, kind, title, config, items) => tx(() => {
+const createEvent = (userId, kind, title, config, items) => creaLimit(userId) ? tx(() => {
   const evId = id();
   run('INSERT INTO events (id, user_id, kind, title, code, contrib_token, config, state, created) VALUES (?,?,?,?,?,?,?,?,?)',
     evId, userId, kind, title, roomCode(), id(9), JSON.stringify(config), JSON.stringify(freshState()), Date.now());
   insertItems(evId, items);
   return evId;
-});
+}) : fail(429, 'Has creado muchos eventos seguidos. Prueba dentro de un rato.');
 
 app.get('/api/eventos', auth, (req, res) => res.json(all(`SELECT e.*, (SELECT COUNT(*) FROM items WHERE event_id=e.id) items, (SELECT COUNT(*) FROM players WHERE event_id=e.id) players,
     (SELECT COUNT(*) FROM contribs WHERE event_id=e.id AND status='pending') pending FROM events e WHERE user_id=? ORDER BY created DESC`, req.user.id)
@@ -182,7 +199,8 @@ app.put('/api/eventos/:id', auth, owned, (req, res) => {
     run('DELETE FROM items WHERE event_id=?', req.ev.id);
     insertItems(req.ev.id, Array.isArray(req.body.items) ? req.body.items : []);
   });
-  before.forEach(releaseMedia);
+  const quedan = new Set([...itemsOf(req.ev.id).map((i) => i.data.image), config.look?.logo]);
+  releaseMedia(before.filter((f) => f && !quedan.has(f)));
   getRoom(req.ev.id, false)?.reload();
   res.json({ rev, issues: itemsOf(req.ev.id).map(issue) });
 });
@@ -192,10 +210,11 @@ function deleteEvent(ev) {
   const media = [...itemsOf(ev.id).map((i) => i.data.image), ...contribsOf(ev.id).map((c) => c.image), JSON.parse(ev.config).look?.logo];
   dropRoom(ev.id);
   run('DELETE FROM events WHERE id=?', ev.id);
-  media.forEach(releaseMedia);
+  releaseMedia(media);
 }
 app.delete('/api/eventos/:id', auth, owned, async (req, res) => { await sinPagosAMedias(req.user.id, (c) => c.event_id === req.ev.id); deleteEvent(req.ev); res.json({ ok: true }); });
 app.post('/api/eventos/:id/foto', auth, owned, (req, res) => {
+  if (!subeLimit(req.user.id, String(req.body.photo || '').length * 0.75 + 20e3)) fail(429, 'Has subido muchas fotos hoy. Prueba mañana.');
   const image = saveImage(req.body.photo) || fail(400, 'No hemos podido leer esa imagen. Usa JPG, PNG o WebP.');
   res.json({ image });
 });
@@ -213,9 +232,18 @@ app.get('/api/eventos/:id/fotos.zip', auth, owned, (req, res) => {
   pipeline(Readable.from(zip(fotos.map((c, i) => ({ name: `${String(i + 1).padStart(3, '0')} ${clean(c.author)}${path.extname(c.image)}`, read: () => fs.readFileSync(path.join(MEDIA_DIR, c.image)) })))), res, (e) => { if (e && e.code !== 'ERR_STREAM_PREMATURE_CLOSE') console.error(e); });
 });
 app.get('/api/biblioteca', auth, (_req, res) => res.json(PACKS.map((p) => ({ ...p, items: p.items.map((i) => { const { type, data } = cleanItem(i); return { type, ...data }; }) }))));
+// Si alguien llena el álbum de basura, quien organiza lo limpia de una vez y cambia el enlace.
+app.post('/api/eventos/:id/enlace', auth, owned, (req, res) => {
+  const fotos = all("SELECT media FROM contribs WHERE event_id=? AND status='pending' AND media IS NOT NULL", req.ev.id).map((c) => c.media);
+  run("DELETE FROM contribs WHERE event_id=? AND status='pending'", req.ev.id);
+  run('UPDATE events SET contrib_token=? WHERE id=?', id(9), req.ev.id);
+  releaseMedia(fotos);
+  getRoom(req.ev.id, false)?.reload();
+  res.json({ ok: true });
+});
 app.patch('/api/eventos/:id/aportaciones/:cid', auth, owned, (req, res) => {
   const c = get('SELECT * FROM contribs WHERE id=? AND event_id=?', req.params.cid, req.ev.id) || fail(404, 'Esa aportación ya no existe');
-  if (req.body.status === 'deleted') { run('DELETE FROM contribs WHERE id=?', c.id); releaseMedia(c.media); }
+  if (req.body.status === 'deleted') { run('DELETE FROM contribs WHERE id=?', c.id); if (c.media) releaseMedia([c.media]); }
   else if (['approved', 'pending'].includes(req.body.status)) run('UPDATE contribs SET status=? WHERE id=?', req.body.status, c.id);
   else fail(400, 'Acción desconocida');
   getRoom(req.ev.id, false)?.loadWall();
@@ -246,20 +274,21 @@ app.post('/api/facturacion', auth, async (req, res) => {
 
 // ---------- público: jugar y aportar ----------
 // Límites altos a propósito: todo un bar o un banquete sale a internet con la misma IP.
-const lookLimit = limiter(1500, 10 * 60e3), joinLimit = limiter(600, 10 * 60e3), contribLimit = limiter(400, 10 * 60e3);
+const lookLimit = limiter(5000, 10 * 60e3), joinLimit = limiter(3000, 10 * 60e3), wsLimit = limiter(2000, 30e3);
+const MAX_ENVIOS = 40, envioLimit = limiter(MAX_ENVIOS, 24 * 60 * 60e3), pesoLimit = limiter(1.5e9, 24 * 60 * 60e3);
+const sinSaludo = new Map(); // conexiones abiertas por cada red que aún no han dicho quiénes son
 const byCode = (c) => get('SELECT * FROM events WHERE code=?', str(c, 10).toUpperCase());
 
 app.get('/api/sala/:code', (req, res) => {
-  if (!lookLimit(req.ip)) fail(429, 'Demasiados intentos. Prueba en unos minutos.');
+  if (!lookLimit(ipDe(req))) fail(429, 'Demasiados intentos. Prueba en unos minutos.');
   const ev = byCode(req.params.code) || fail(404, 'No hay ningún concurso con ese código');
   const { teams, look } = cleanConfig(JSON.parse(ev.config), ev.kind);
   res.json({ title: ev.title, code: ev.code, kind: ev.kind, teams, look });
 });
 app.post('/api/sala/:code/unirse', (req, res) => {
-  if (!joinLimit(req.ip)) fail(429, 'Demasiados intentos. Prueba en unos minutos.');
+  if (!joinLimit(ipDe(req))) fail(429, 'Demasiados intentos. Prueba en unos minutos.');
   const ev = byCode(req.params.code) || fail(404, 'No hay ningún concurso con ese código');
-  const room = getRoom(ev.id), name = str(req.body.name, 20), teams = room.ev.config.teams;
-  if (!name) fail(400, 'Escribe tu nombre');
+  const name = str(req.body.name, 20) || fail(400, 'Escribe tu nombre'), room = getRoom(ev.id), teams = room.ev.config.teams;
   if (room.state.phase === 'end') fail(409, 'Este concurso ya ha terminado');
   if (teams.length && !teams.includes(req.body.team)) fail(400, 'Elige tu equipo');
   if ([...room.players.values()].some((p) => p.name.toLowerCase() === name.toLowerCase())) fail(409, 'Ese nombre ya está cogido. Prueba con otro.');
@@ -270,12 +299,15 @@ app.post('/api/sala/:code/unirse', (req, res) => {
   res.json({ token: p.token });
 });
 
-const byToken = (t) => get('SELECT * FROM events WHERE contrib_token=?', String(t)) || fail(404, 'Este enlace ya no funciona. Pide uno nuevo a quien organiza.');
 app.get('/api/aportar/:token', (req, res) => { const ev = byToken(req.params.token); res.json({ title: ev.title, kind: ev.kind, look: cleanConfig(JSON.parse(ev.config), ev.kind).look }); });
 app.post('/api/aportar/:token', (req, res) => {
-  if (!contribLimit(req.ip)) fail(429, 'Demasiados envíos seguidos. Prueba en unos minutos.');
   const ev = byToken(req.params.token), b = req.body, author = str(b.author, 40), text = str(b.text, 240);
   if (!author) fail(400, 'Escribe tu nombre');
+  // Un tope por persona, y otro por evento para el disco: así nadie llena solo el álbum de los demás.
+  let quien = /(?:^|;\s*)quien=([a-f0-9]{24})/.exec(req.headers.cookie || '')?.[1];
+  if (!quien) res.cookie('quien', (quien = id()), { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 30 * 864e5 });
+  if (!envioLimit(`${ev.id}|${quien}`)) fail(429, 'Ya has mandado muchas cosas. ¡Gracias! Deja sitio a los demás.');
+  if (b.kind === 'photo' && !pesoLimit(ev.id, String(b.photo || '').length * 0.75)) fail(429, 'Hoy ya no caben más fotos. Prueba mañana.');
   if (!['photo', 'anecdote', 'question'].includes(b.kind)) fail(400, 'Elige qué quieres mandar');
   if (get('SELECT COUNT(*) n FROM contribs WHERE event_id=?', ev.id).n >= MAX_CONTRIBS) fail(409, 'El álbum está completo. ¡Gracias igualmente!');
   const data = { text };
@@ -283,7 +315,7 @@ app.post('/api/aportar/:token', (req, res) => {
     data.options = (Array.isArray(b.options) ? b.options : []).map((o) => str(o, 80)).filter(Boolean).slice(0, 4);
     if (!text || data.options.length < 2) fail(400, 'Escribe la pregunta, la respuesta buena y al menos una falsa');
   } else if (b.kind === 'anecdote' && !text) fail(400, 'Cuenta la anécdota');
-  const media = b.kind === 'photo' ? saveImage(b.photo) || fail(400, 'No hemos podido leer esa foto. Prueba con otra.') : null;
+  const media = b.kind === 'photo' ? saveImage(b.photo, 3e6) || fail(400, 'No hemos podido leer esa foto. Prueba con otra.') : null;
   run('INSERT INTO contribs (id, event_id, author, kind, data, media, status, created) VALUES (?,?,?,?,?,?,?,?)', id(), ev.id, author, b.kind, JSON.stringify(data), media, 'pending', Date.now());
   res.json({ ok: true });
 });
@@ -296,15 +328,15 @@ app.get('/qr/aportar/:token', (req, res) => (/^[a-f0-9]{18}$/.test(req.params.to
 app.use('/media', (req, _res, next) => (MEDIA_RE.test(req.path.slice(1)) ? next() : fail(404, 'No existe')), express.static(MEDIA_DIR, { immutable: true, maxAge: '30d' }));
 for (const pkg of ['@fontsource-variable/archivo', '@fontsource-variable/bodoni-moda', '@fontsource/shrikhand', '@fontsource/bowlby-one'])
   app.use('/fuentes', express.static(path.join(ROOT, 'node_modules', pkg, 'files'), { immutable: true, maxAge: '365d' }));
-app.get('/js/jsqr.js', (_req, res) => res.sendFile(path.join(ROOT, 'node_modules/jsqr/dist/jsQR.js'), { maxAge: '30d' }));
+app.get('/js/jsqr.js', comprimido(fs.readFileSync(path.join(ROOT, 'node_modules/jsqr/dist/jsQR.js')), 'text/javascript', 'public, max-age=2592000'));
 app.use(adaptados(PUBLIC));
 app.use(express.static(PUBLIC, { index: false }));
 // Con esto, los enlaces y los QR se abren en la aplicación de quien la tenga instalada.
 const { ANDROID_SHA256 = '', APPLE_EQUIPO = '' } = process.env, APP_ID = 'com.hazpina.app', ENLACES = ['/j/*', '/pantalla/*', '/aportar/*', '/entrar', '/app'];
 app.get('/.well-known/assetlinks.json', (_req, res) => res.json(ANDROID_SHA256 ? [{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: APP_ID, sha256_cert_fingerprints: ANDROID_SHA256.split(',').map((x) => x.trim()) } }] : []));
 app.get('/.well-known/apple-app-site-association', (_req, res) => res.json({ applinks: { details: APPLE_EQUIPO ? [{ appIDs: [`${APPLE_EQUIPO}.${APP_ID}`], components: ENLACES.map((p) => ({ '/': p })) }] : [] } }));
-const page = (file) => (_req, res) => res.sendFile(path.join(PUBLIC, file));
-const portada = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
+const page = (file) => comprimido(pagina(PUBLIC, file), 'text/html');
+const portada = pagina(PUBLIC, 'index.html');
 app.get('/', (req, res) => (enApp(req) ? res.redirect('/app') : res.type('html').send(portada.replaceAll('__BASE__', esc(baseUrl(req))))));
 app.get('/robots.txt', (_req, res) => res.type('text').send('User-agent: *\nAllow: /$\nAllow: /legal/\nAllow: /css/\nAllow: /js/\nAllow: /fuentes/\nAllow: /og.png\nAllow: /iconos/\nAllow: /app.webmanifest\nDisallow: /\n'));
 app.get('/legal/:doc', (req, res) => (Object.hasOwn(LEGAL, req.params.doc) ? res.type('html').send(paginaLegal(req.params.doc, enApp(req))) : fail(404, 'Esta página no existe')));
@@ -326,15 +358,26 @@ const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
 server.on('upgrade', (req, socket, head) => {
   socket.on('error', () => socket.destroy());
   if (req.url !== '/ws' || !sameOrigin(req)) return socket.destroy();
+  // Igual que req.ip: detrás del servidor web, la última dirección la escribe él y no se puede inventar.
+  req.ip = (process.env.TRUST_PROXY === '1' && String(req.headers['x-forwarded-for'] || '').split(',').pop().trim()) || socket.remoteAddress;
+  // En un local todos salen por la misma dirección: un abuso no puede dejar fuera al mando ni a la tele de la casa.
+  if ((!wsLimit(ipDe(req)) || (sinSaludo.get(ipDe(req)) || 0) >= 600) && !userOf(req)) return socket.end('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n');
   wss.handleUpgrade(req, socket, head, (ws) => connect(ws, req));
 });
 
+// Medir la red de cada aparato sirve para repartir bien los turnos, y para soltar pronto a quien se ha quedado sin conexión.
+const LATIDO = 4000, CALLADO = 20000;
+const late = (ws) => { ws.pingEn = Date.now(); ws.ping(String(ws.pingEn)); };
+const MAX_TELES = 30, MAX_COPIAS = 6;
+
 function connect(ws, req) {
-  let sock = null, room = null, budget = 40;
-  ws.alive = true;
+  let sock = null, room = null, budget = 40, espera = ipDe(req);
+  sinSaludo.set(espera, (sinSaludo.get(espera) || 0) + 1);
+  const saluda = () => { if (!espera) return; const n = sinSaludo.get(espera) - 1; if (n > 0) sinSaludo.set(espera, n); else sinSaludo.delete(espera); espera = null; };
+  ws.oido = Date.now(); ws.red = [];
   const refill = setInterval(() => { budget = 40; }, 5000);
   const hello = setTimeout(() => { if (!sock) ws.close(4000, 'sin saludo'); }, 10000);
-  ws.on('pong', () => { ws.alive = true; });
+  ws.on('pong', (d) => { ws.oido = Date.now(); if (String(d) === String(ws.pingEn)) { ws.red.push(ws.oido - ws.pingEn); if (ws.red.length > 6) ws.red.shift(); } });
   ws.on('error', () => ws.terminate());
   ws.on('message', (raw) => {
     if (--budget < 0) return ws.close(4008, 'demasiados mensajes');
@@ -346,34 +389,40 @@ function connect(ws, req) {
         if (m.t !== 'hello') return;
         let ev = null, playerId = null;
         if (m.role === 'host') { const u = userOf(req); ev = u && get('SELECT * FROM events WHERE id=? AND user_id=?', String(m.id), u.id); }
-        else if (m.role === 'screen') ev = byCode(m.code);
+        else if (m.role === 'screen') { ev = byCode(m.code); if (!ev && !lookLimit(ipDe(req))) return ws.terminate(); }
         else if (m.role === 'player') {
           const p = get('SELECT id, event_id FROM players WHERE token=?', String(m.token));
           ev = p && get('SELECT * FROM events WHERE id=? AND code=?', p.event_id, str(m.code, 10));
           playerId = ev ? p.id : null;
         }
         if (!ev) { ws.send('{"t":"gone"}'); return ws.close(4004, 'no existe'); }
-        clearTimeout(hello);
+        clearTimeout(hello); saluda();
         sock = { ws, role: m.role, playerId, last: null };
         room = getRoom(ev.id);
+        const iguales = [...room.sockets].filter((s) => s.role === m.role && s.playerId === playerId);
+        // La tele abierta con la cuenta de quien organiza entra siempre.
+        if (m.role === 'screen' && userOf(req)?.id !== ev.user_id && iguales.length >= MAX_TELES) { sock = room = null; return ws.close(4009, 'demasiadas pantallas'); }
+        if (m.role !== 'screen' && iguales.length >= MAX_COPIAS) iguales[0].ws.close(4009, 'abierto en otro sitio');
         room.attach(sock);
+        late(ws); setTimeout(() => { if (ws.readyState === 1) late(ws); }, 1000);
         // Si se cierra la sesión o cambia la contraseña, el mando abierto con la anterior deja de valer.
         if (m.role === 'host') ws.vigente = () => userOf(req)?.id === ev.user_id;
-      } else if (sock.role === 'host' && m.t === 'cmd') { if (ws.vigente()) room.command(m); else ws.close(1012, 'sesión cerrada'); }
-      else if (sock.role === 'player' && sock.playerId && m.t === 'answer') { const text = room.answer(sock.playerId, m); if (text) ws.send(JSON.stringify({ t: 'toast', text })); }
+      } else if (m.t === 'p') { if (Number.isFinite(m.c)) ws.send(`{"t":"p","c":${m.c},"now":${Date.now()}}`); }
+      else if (sock.role === 'host' && m.t === 'cmd') { if (ws.vigente()) room.command(m); else ws.close(1012, 'sesión cerrada'); }
+      else if (sock.role === 'player' && sock.playerId && m.t === 'answer') { const text = room.answer(sock.playerId, m, sock); if (text) ws.send(JSON.stringify({ t: 'toast', text })); }
       else if (sock.role === 'player' && sock.playerId && m.t === 'team') room.setTeam(sock.playerId, m.team);
       else if (sock.role === 'screen' && m.t === 'sound') room.soundState(sock, m);
-      else if (sock.role === 'player' && sock.playerId && m.t === 'buzz') room.buzz(sock.playerId);
+      else if (sock.role === 'player' && sock.playerId && m.t === 'buzz') room.buzz(sock.playerId, m, sock);
       else if (sock.role === 'player' && sock.playerId && m.t === 'react') room.react(sock, m.v);
-      else if (sock.role === 'player' && sock.playerId && m.t === 'claim') { const text = room.claim(sock.playerId, m); if (text) ws.send(JSON.stringify({ t: 'toast', text })); }
+      else if (sock.role === 'player' && sock.playerId && m.t === 'claim') { const text = room.claim(sock.playerId, m, sock); ws.send(JSON.stringify({ t: 'toast', text: text || '', de: 'claim' })); }
     } catch (e) { console.error(e); }
   });
-  ws.on('close', () => { clearInterval(refill); clearTimeout(hello); if (room && !room.dead) room.detach(sock); });
+  ws.on('close', () => { saluda(); clearInterval(refill); clearTimeout(hello); if (room && !room.dead) room.detach(sock); });
 }
-setInterval(() => { for (const ws of wss.clients) { if (!ws.alive) ws.terminate(); else if (ws.vigente && !ws.vigente()) ws.close(1012, 'sesión cerrada'); else { ws.alive = false; ws.ping(); } } }, 25000).unref();
+setInterval(() => { for (const ws of wss.clients) { if (Date.now() - ws.oido > CALLADO) ws.terminate(); else if (ws.vigente && !ws.vigente()) ws.close(1012, 'sesión cerrada'); else late(ws); } }, LATIDO).unref();
 
 sweepMedia();
-setInterval(() => sweepMedia(), 864e5).unref();
+setInterval(() => { try { sweepMedia(); } catch (e) { console.error(e); } }, 6 * 3600e3).unref();
 
 const port = Number(process.env.PORT ?? 3000);
 server.listen(port, () => console.log(`${MARCA} en http://localhost:${server.address().port} · cobros ${paymentsOn ? 'activados' : 'desactivados'}`));

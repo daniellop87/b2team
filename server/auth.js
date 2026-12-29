@@ -52,13 +52,19 @@ export async function setPassword(userId, pass) {
   run('DELETE FROM resets WHERE user_id=?', userId);
 }
 
+// Una conexión IPv6 de casa tiene millones de direcciones: se cuenta por su red (/64).
+export function claveIp(ip = '') {
+  if (!ip.includes(':') || ip.startsWith('::ffff:')) return ip;
+  const [a, b] = ip.split('::'), x = a.split(':').filter(Boolean), y = (b ?? '').split(':').filter(Boolean);
+  return [...x, ...(b === undefined ? [] : Array(Math.max(0, 8 - x.length - y.length)).fill('0')), ...y].slice(0, 4).map((h) => h.replace(/^0+(?=.)/, '')).join(':');
+}
 export function limiter(max, windowMs) {
   const hits = new Map();
   setInterval(() => { const now = Date.now(); for (const [k, h] of hits) if (h.reset < now) hits.delete(k); }, windowMs).unref();
-  return (key) => {
+  return (key, cuanto = 1) => {
     const now = Date.now();
     let h = hits.get(key);
     if (!h || h.reset < now) hits.set(key, (h = { n: 0, reset: now + windowMs }));
-    return ++h.n <= max;
+    return (h.n += cuanto) <= max;
   };
 }

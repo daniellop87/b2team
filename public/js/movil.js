@@ -1,6 +1,6 @@
 // Lo que ve cada participante. También lo usa la portada para la demostración.
-import { PRUEBAS, REACCIONES } from './catalogo.js';
-import { conFoco, h, LETTERS, num, rombo } from './comun.js';
+import { number, PRUEBAS, REACCIONES } from './catalogo.js';
+import { conFoco, h, LETTERS, num, rombo, toast } from './comun.js';
 import { avatar, icono } from './marca.js';
 import { extra, foto } from './escena.js';
 
@@ -31,10 +31,10 @@ function open(s, send, store) {
     case 'pulsador': return pulsador(s, send);
     case 'orden': return done ? enviada(h('span', {}, s.me.answer.map((v, i) => h('span', { class: 'linea' }, `${i + 1}. ${it.options[v]}`)))) : [reloj, titulo(s), orden(it, answer)];
     case 'numero': case 'text': case 'nube': {
-      if (done) return enviada(it.type === 'numero' ? `${num(s.me.answer)} ${it.unit || ''}` : s.me.answer);
+      if (done) return enviada(it.type === 'numero' ? `${typeof s.me.answer === 'number' ? num(s.me.answer) : s.me.answer} ${it.unit || ''}` : s.me.answer);
       const campo = it.type === 'text' ? h('textarea', { name: 'v', rows: 3, maxlength: 90, required: true, 'aria-label': 'Tu respuesta', placeholder: 'Escribe aquí' })
         : h('input', { name: 'v', required: true, autocomplete: 'off', maxlength: it.type === 'nube' ? 24 : 16, 'aria-label': 'Tu respuesta', placeholder: it.type === 'nube' ? 'Una palabra' : it.unit || 'Una cifra', inputmode: it.type === 'numero' ? 'decimal' : null, pattern: it.type === 'numero' ? '-?[0-9., ]+' : null, title: it.type === 'numero' ? 'Escribe solo números' : null });
-      return [reloj, titulo(s), h('form', { class: 'libre', onsubmit: (e) => { e.preventDefault(); const v = campo.value.trim(); if (v) answer(v); } }, it.type === 'numero' ? h('div', { class: 'consigno' }, h('button', { type: 'button', class: 'btn', 'aria-label': 'Cambiar de signo', onclick: () => { campo.value = campo.value.startsWith('-') ? campo.value.slice(1) : `-${campo.value}`; campo.focus(); } }, '+/−'), campo) : campo, h('button', { class: 'btn fuerte grande' }, 'Enviar'))];
+      return [reloj, titulo(s), h('form', { class: 'libre', onsubmit: (e) => { e.preventDefault(); const v = campo.value.trim(); if (v && it.type === 'numero' && number(v) === null) return toast('Escribe solo la cifra, por ejemplo 1665'); if (v) answer(v); } }, it.type === 'numero' ? h('div', { class: 'consigno' }, h('button', { type: 'button', class: 'btn', 'aria-label': 'Cambiar de signo', onclick: () => { campo.value = campo.value.startsWith('-') ? campo.value.slice(1) : `-${campo.value}`; campo.focus(); } }, '+/−'), campo) : campo, h('button', { class: 'btn fuerte grande' }, 'Enviar'))];
     }
     default: return [reloj, titulo(s), h('div', { class: 'respuestas' }, it.options.map((o, i) => h('button', { type: 'button', class: `r${i} ${done ? (s.me.answer === i ? 'elegida' : 'apagada') : ''}`, disabled: done, onclick: (e) => {
       if (answer(i) === false) return;
@@ -50,9 +50,12 @@ function orden(it, answer) {
   draw(); return box;
 }
 function pulsador(s, send) {
-  const m = s.me, turno = m.buzz === 0;
-  const estado = m.out ? 'Esta vez no ha colado' : turno ? '¡Tu turno! Responde en voz alta' : m.buzz > 0 ? `Vas en el puesto ${m.buzz + 1} de la cola` : s.buzz?.length ? `Responde ${s.buzz[0].name}. Pulsa por si falla` : 'Pulsa si te la sabes';
-  return [titulo(s), h('button', { type: 'button', class: `gordo ${turno ? 'turno' : ''}`, disabled: m.out || m.buzz >= 0, onclick: (e) => { if (send({ t: 'buzz' }) === false) return; e.currentTarget.disabled = true; navigator.vibrate?.(60); } }, m.out ? 'Fuera' : m.buzz >= 0 ? 'Pulsado' : '¡Pulsa!'), h('p', { role: 'status' }, estado)];
+  const m = s.me, turno = m.buzz === 0, ya = m.buzz >= 0 || m.pulsado;
+  // Cuenta al apoyar el dedo, sin esperar a levantarlo. El clic queda para el teclado y los lectores de pantalla.
+  let dado = false;
+  const pulsa = (e) => { if (dado || e.button > 0) return; dado = true; navigator.vibrate?.(60); e.currentTarget.disabled = true; if (send({ t: 'buzz' }) === false) dado = false; };
+  const estado = m.out ? 'Esta vez no ha colado' : turno ? '¡Tu turno! Responde en voz alta' : m.buzz > 0 ? `Vas en el puesto ${m.buzz + 1} de la cola` : m.pulsado ? 'Pulsado. A ver quién ha sido el primero…' : s.buzz?.length ? `Responde ${s.buzz[0].name}. Pulsa por si falla` : 'Pulsa si te la sabes';
+  return [titulo(s), h('button', { type: 'button', class: `gordo ${turno ? 'turno' : ''}`, disabled: m.out || ya, onpointerdown: pulsa, onclick: pulsa }, m.out ? 'Fuera' : ya ? 'Pulsado' : '¡Pulsa!'), h('p', { role: 'status' }, estado)];
 }
 function reveal(s) {
   const it = s.item, m = s.me, a = m.answer, puesto = h('p', { class: 'puesto' }, `Vas en el puesto ${m.place} de ${s.count}`);
@@ -63,7 +66,7 @@ function reveal(s) {
     case 'orden': return [gana('Ni una en su sitio'), h('ol', { class: 'cita' }, s.solution.map((o) => h('li', {}, o))), puesto];
     case 'pulsador': return [h('h1', {}, m.won ? '¡Bien dicho!' : s.winner ? `Punto para ${s.winner.name}` : 'Nadie lo ha sabido'), s.answer && h('p', { class: 'cita' }, s.answer), puesto];
     case 'poll': { const n = s.counts.reduce((x, y) => x + y, 0) || 1; return [h('h1', { class: largo(it.text) }, it.text), h('ul', { class: 'barras' }, it.options.map((o, i) => h('li', {}, h('span', {}, o), h('b', {}, `${Math.round(s.counts[i] / n * 100)} %`), h('i', { class: `r${i}`, vars: { '--p': `${s.counts[i] / n * 100}%` } }))))]; }
-    case 'bingo': return [h('h1', {}, s.bingo ? (s.bingo === m.name ? '¡Bingo! Es tuyo' : `Bingo de ${s.bingo}`) : 'Fin del bingo'), puesto];
+    case 'bingo': return [h('h1', {}, s.bingo ? (m.won || s.bingo === m.name ? '¡Bingo! Es tuyo' : `Bingo de ${s.bingo}`) : 'Fin del bingo'), puesto];
     default: return [h('h1', {}, 'Mira la pantalla'), h('p', {}, 'Están saliendo las respuestas de todos.')];
   }
 }
@@ -74,7 +77,7 @@ function carton(s, send, store) {
       const [name, artist] = song.split(' – ');
       return h('button', { type: 'button', 'aria-pressed': String(marks.has(i)), onclick: (e) => { if (!marks.delete(i)) marks.add(i); store?.set(clave, JSON.stringify([...marks])); e.currentTarget.setAttribute('aria-pressed', String(marks.has(i))); } }, h('strong', {}, name), artist && h('small', {}, artist));
     })),
-    h('button', { type: 'button', class: 'btn fuerte grande', onclick: () => send({ t: 'claim', marks: [...marks] }) }, s.line ? '¡Bingo!' : '¡Línea o bingo!')];
+    h('button', { type: 'button', class: 'btn fuerte grande', disabled: s.me.cantando, onclick: () => send({ t: 'claim', marks: [...marks] }) }, s.me.cantando ? 'Cantando…' : s.line ? '¡Bingo!' : '¡Línea o bingo!')];
 }
 const end = (s) => [avatar(s.me.avatar, 'grande'), h('h1', { class: 'enorme' }, `${s.me.place}.º`), h('p', {}, `de ${s.count}, con ${pts(s.me.score)}`),
   s.teamRanking && h('ol', { class: 'mini' }, s.teamRanking.map((t) => h('li', {}, h('span', {}, `${t.place}. ${t.name}`), h('b', {}, num(t.score)))))];

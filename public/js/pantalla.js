@@ -67,7 +67,7 @@ function draw(s) {
     if (ids !== vivo.people.dataset.ids) { const g = gente(s.people); [...g.children].forEach((el, i) => el.classList.toggle('nuevo', i < s.count - viejos)); vivo.people.replaceChildren(...g.children); vivo.people.dataset.ids = ids; vivo.people.dataset.n = s.count; if (s.count > viejos) tone(880, 0, .08, .06); }
   }
   // Se redibuja solo al cambiar de momento; lo demás se actualiza en su sitio para no repetir animaciones.
-  const k = JSON.stringify([s.phase, s.item?.id, s.overlay, s.drawn, s.shown, s.line, s.wall, s.ranking, s.texts, s.cloud, s.title, s.look, s.buzz, s.phase === 'reveal' && s.near]);
+  const k = JSON.stringify([s.phase, s.item?.id, s.overlay, s.drawn, s.shown, s.line, s.bingo, s.wall, s.ranking, s.texts, s.cloud, s.title, s.look, s.buzz, s.phase === 'reveal' && s.near]);
   if (k === key) return;
   key = k;
   clearInterval(wallTimer);
@@ -90,8 +90,9 @@ function draw(s) {
     if (s.phase === 'reveal') { chime(523, 659, 784); sonido.di(resultado(s)); if (s.bingo || s.winner) confeti(70); }
     if (s.phase === 'end') { sonido.redoble(); setTimeout(() => { chime(523, 659, 784, 1047); confeti(160); }, 1200); setTimeout(() => sonido.di(despide(s)), 1500); }
     if (s.phase === 'lobby') sonido.calla();
-  } else if (antes.drawn !== s.drawn) tone(660);
+  } else if (s.phase === 'reveal' && s.bingo && s.bingo !== antes.bingo) sonido.di(resultado(s)); // lo han cantado dos a la vez
+  else if (antes.drawn !== s.drawn) tone(660);
   else if (s.phase === 'open' && s.buzz?.length && s.buzz[0].name !== antes.buzz) sonido.di(`Responde ${s.buzz[0].name}.`);
   if (s.overlay === 'ranking' && antes.overlay !== 'ranking' && s.phase !== 'end') sonido.di(cabeza(s));
-  antes = { phase: s.phase, item: s.item?.id, drawn: s.drawn, buzz: s.buzz?.[0]?.name, overlay: s.overlay };
+  antes = { phase: s.phase, item: s.item?.id, drawn: s.drawn, bingo: s.bingo, buzz: s.buzz?.[0]?.name, overlay: s.overlay };
 }

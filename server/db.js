@@ -8,7 +8,10 @@ export const MEDIA_DIR = path.join(DATA_DIR, 'media');
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
 
 export const db = new DatabaseSync(path.join(DATA_DIR, 'ronda.db'));
-db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;');
+db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL;');
+// En un disco lento, esperar a que cada respuesta quede grabada frenaría toda la sala. Si se va la luz pueden perderse los
+// últimos segundos de juego, nunca la base de datos. Lo que no se puede perder (pagos y cuentas) llama a asegura().
+export const asegura = () => db.exec('PRAGMA wal_checkpoint(PASSIVE)');
 
 export function tx(fn) {
   db.exec('BEGIN IMMEDIATE');
@@ -56,6 +59,8 @@ const MIGRATIONS = [
    CREATE TABLE checkouts (
      id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
      plan TEXT NOT NULL, event_id TEXT, created INTEGER NOT NULL);`,
+  // Sin estos índices, borrar participantes o fotos recorre las tablas de todos los clientes y congela las partidas en marcha.
+  'CREATE INDEX answers_player ON answers(player_id); CREATE INDEX contribs_media ON contribs(media);',
 ];
 db.exec('CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)');
 for (let v = db.prepare('SELECT MAX(version) v FROM schema_version').get().v ?? 0; v < MIGRATIONS.length; v++) {

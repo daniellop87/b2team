@@ -95,37 +95,102 @@ export async function shrink(file, { max = 1600, png = false } = {}) {
 
 // ---------- tiempo real ----------
 export let clock = 0; // diferencia entre el reloj del servidor y el de este aparato
+// Órdenes del mando que se pueden repetir al volver la conexión: llevan el número de paso y el servidor ignora las atrasadas.
+const REPETIBLES = ['start', 'next', 'go', 'reveal', 'draw', 'song', 'right', 'wrong'];
+const LATIDO = 4000, MUDO = 6000;
 export function connect(hello, { state, gone, other, alAbrir }) {
-  let ws, tries = 0, over = false, timer, last, pending = false;
-  const offline = h('div', { class: 'sinred', role: 'status', hidden: true }, 'Sin conexión. Reconectando…');
+  let ws, tries = 0, over = false, timer, last, crudo, repite = false, adelanto, pregunta = 0, abriendo = 0;
+  let pend = null; // lo último enviado que el servidor aún no ha confirmado
+  let muestras = [], visto = { k: '', t: 0 };
+  const offline = h('div', { class: 'sinred', role: 'status', hidden: true });
   document.body.append(offline);
-  const open = () => {
-    clearTimeout(timer);
-    ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-    ws.onopen = () => { ws.send(JSON.stringify({ t: 'hello', ...hello })); alAbrir?.((m) => ws.send(JSON.stringify(m))); };
-    ws.onmessage = (e) => {
-      const m = JSON.parse(e.data);
-      if (m.t === 'state') {
-        tries = 0; offline.hidden = true; clock = m.now - Date.now();
-        // Al reconectar llega lo mismo: si no ha cambiado no se redibuja, y no se pierde lo que se estaba escribiendo.
-        const s = JSON.stringify(m.s);
-        if (s !== last) { last = s; state(m.s); }
-        if (m.s.phase !== 'open' || m.s.me?.answer !== undefined || m.s.me?.buzz >= 0) pending = false;
-      } else if (m.t === 'gone') { over = true; ws.close(); offline.remove(); gone(); }
-      else if (m.t === 'toast') toast(m.text);
-      else other?.(m);
-    };
-    ws.onclose = () => {
-      if (over) return;
-      // Una respuesta enviada justo al cortarse puede no haber llegado: se redibuja con lo que diga el servidor.
-      if (pending) { last = undefined; pending = false; }
-      offline.hidden = false;
-      timer = setTimeout(open, Math.min(5000, 400 * 2 ** tries++) + Math.random() * 400);
-    };
+  const manda = (m) => ws.send(JSON.stringify(m));
+  const abierta = () => ws?.readyState === 1;
+  // ¿Sigue teniendo sentido lo que quedó sin confirmar?
+  const vale = (s) => {
+    if (pend.t === 'cmd') return s.seq === pend.seq && Date.now() - pend.hora < 10000;
+    // La misma prueba puede volver a jugarse: lo pulsado en la vuelta anterior ya no vale.
+    if (s.phase !== 'open' || s.item?.id !== pend.item || s.vuelta !== pend.vuelta) return false;
+    return pend.t === 'claim' ? true : pend.t === 'answer' ? s.me.answer === undefined : !(s.me.buzz >= 0) && !s.me.out;
   };
+  function pinta() {
+    // El móvil enseña lo que se acaba de tocar sin esperar a que conteste el servidor.
+    const s = pend?.t === 'answer' ? { ...crudo, me: { ...crudo.me, answer: pend.value } } : pend?.t === 'buzz' ? { ...crudo, me: { ...crudo.me, pulsado: true } } : pend?.t === 'claim' ? { ...crudo, me: { ...crudo.me, cantando: true } } : crudo;
+    // Al reconectar llega lo mismo: si no ha cambiado no se redibuja, y no se pierde lo que se estaba escribiendo.
+    // En el móvil, el número de paso y la hora de cierre del pulsador no se ven: redibujar por ellos se comería un toque.
+    const t = JSON.stringify(hello.role === 'player' ? { ...s, seq: 0, intro: 0, deadline: s.item?.time || s.phase === 'ready' ? s.deadline : 0 } : s);
+    if (t !== last) { last = t; state(s); }
+    const k = s.phase === 'open' ? `${s.item?.id}|${s.deadline}` : '';
+    if (k !== visto.k) visto = { k, t: performance.now() };
+    // El pulsador se abre a su hora también con mala red, sin esperar al aviso.
+    clearTimeout(adelanto);
+    if (hello.role === 'player' && s.phase === 'ready' && s.item?.type === 'pulsador') adelanto = setTimeout(() => {
+      if (crudo.phase !== 'ready') return;
+      crudo = { ...crudo, phase: 'open', deadline: null }; repite = true; pinta();
+    }, Math.max(0, s.deadline - Date.now() - clock));
+  }
+  function llega(e) {
+    const m = JSON.parse(e.data);
+    if (m.t === 'p') {
+      pregunta = 0;
+      // La diferencia de relojes sale de la muestra más rápida, que es la menos deformada por la red.
+      const red = Date.now() - m.c;
+      muestras = [...muestras, { red, dif: m.now + red / 2 - Date.now() }].slice(-10);
+      clock = muestras.reduce((a, b) => (b.red < a.red ? b : a)).dif;
+    } else if (m.t === 'state') {
+      tries = 0; offline.hidden = true;
+      if (!muestras.length) clock = m.now - Date.now();
+      crudo = m.s;
+      if (pend && !vale(crudo)) pend = null;
+      if (pend && repite) manda(pend);
+      if (crudo.phase !== 'ready') repite = false;
+      pinta();
+    } else if (m.t === 'gone') { over = true; clearTimeout(adelanto); ws.close(); offline.remove(); gone(); }
+    else if (m.t === 'toast') { if (pend?.t === (m.de || 'answer')) { pend = null; pinta(); } if (m.text) toast(m.text); }
+    else other?.(m);
+  }
+  const late = () => { if (!pregunta) pregunta = Date.now(); manda({ t: 'p', c: Date.now() }); };
+  function cae(e) {
+    if (over) return;
+    if (e?.code === 4009) { over = true; offline.textContent = hello.role === 'screen' ? 'Hay demasiadas pantallas abiertas. Entra con tu cuenta en este aparato y recarga.' : 'Lo has abierto en otra ventana. Recarga para seguir en esta.'; offline.hidden = false; return; }
+    clearTimeout(timer);
+    offline.textContent = pend ? 'Sin conexión. Lo que has pulsado se enviará en cuanto vuelva.' : 'Sin conexión. Reconectando…';
+    offline.hidden = false;
+    timer = setTimeout(open, Math.min(5000, 400 * 2 ** tries++) + Math.random() * 400);
+  }
+  // Una conexión que no contesta puede tardar minutos en darse por cerrada: se suelta y se abre otra.
+  function corta() { const w = ws; w.onopen = w.onmessage = w.onclose = null; w.close(); cae(); }
+  function open() {
+    clearTimeout(timer);
+    abriendo = Date.now(); pregunta = 0; muestras = [];
+    ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+    ws.onopen = () => { repite = true; manda({ t: 'hello', ...hello }); alAbrir?.(manda); const w = ws; [50, 400, 900].forEach((ms) => setTimeout(() => { if (w === ws && abierta()) late(); }, ms)); };
+    ws.onmessage = llega;
+    ws.onclose = cae;
+  }
   open();
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && !over && ws.readyState > 1) open(); });
-  return (m) => { if (ws.readyState === 1) { ws.send(JSON.stringify(m)); if (m.t === 'answer' || m.t === 'buzz') pending = true; return true; } toast('Sin conexión. Espera un momento.'); return false; };
+  setInterval(() => {
+    if (over) return;
+    if (abierta()) { if (pregunta && Date.now() - pregunta > MUDO) corta(); else late(); } else if (ws.readyState === 0 && Date.now() - abriendo > 10000) corta();
+  }, LATIDO);
+  const vuelve = () => {
+    if (document.hidden || over) return;
+    if (ws.readyState > 1) return open();
+    // Tras tener el móvil bloqueado, la conexión puede parecer viva y no estarlo.
+    if (abierta()) { const w = ws; pregunta = 0; late(); setTimeout(() => { if (w === ws && pregunta && abierta()) corta(); }, 2500); }
+  };
+  document.addEventListener('visibilitychange', vuelve);
+  addEventListener('online', vuelve);
+  return (m) => {
+    const guarda = ['answer', 'buzz', 'claim'].includes(m.t) || (m.t === 'cmd' && REPETIBLES.includes(m.a));
+    if (m.t === 'answer') m = { ...m, ms: Math.round(performance.now() - visto.t) };
+    if (guarda && m.t !== 'cmd') m = { ...m, item: crudo.item.id, vuelta: crudo.vuelta };
+    if (guarda) { m = { ...m, at: Math.round(Date.now() + clock) }; pend = { ...m, hora: Date.now() }; }
+    const va = abierta();
+    if (va) manda(m); else toast(guarda ? 'Sin conexión. Se enviará en cuanto vuelva.' : 'Sin conexión. Espera un momento.');
+    if (guarda && m.t !== 'cmd') pinta();
+    return va || guarda;
+  };
 }
 export function keepAwake() {
   const ask = () => { if (!document.hidden) navigator.wakeLock?.request('screen').catch(() => {}); };

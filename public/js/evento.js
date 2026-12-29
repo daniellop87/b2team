@@ -187,6 +187,9 @@ function drawContribs() {
     h('div', { class: 'tarjeta invitar' }, h('img', { src: `/qr/aportar/${ev.contribToken}`, alt: 'Código QR para mandar fotos y anécdotas', width: 150, height: 150 }),
       h('div', { class: 'pila corta' }, h('h2', {}, 'Pide fotos y anécdotas'), h('p', {}, 'Manda este enlace antes del evento. Nada sale en pantalla hasta que tú lo apruebes.'), h('div', { class: 'fila' }, h('a', { class: 'btn fuerte', href: wa, target: '_blank', rel: 'noreferrer' }, 'Mandar por WhatsApp'), h('button', { class: 'btn', onclick: copy(contribUrl()) }, 'Copiar enlace')))),
     pending.length > 0 && h('h2', {}, `Por revisar (${pending.length})`), h('ul', { class: 'aportes' }, pending.map(card)),
+    pending.length > 9 && h('div', {}, h('button', { class: 'btn', onclick: async () => {
+      if (await confirmar('¿Borrar todo lo que está por revisar?', 'Sirve si alguien ha llenado el álbum de basura. El enlace y el QR para mandar fotos cambian: tendrás que volver a compartirlos.')) act(async () => { await api(`${url}/enlace`, {}); const n = await api(url); ev.contribs = n.contribs; ev.contribToken = n.contribToken; draw(); toast('Hecho. Comparte el enlace nuevo.'); })();
+    } }, 'Borrar todo y cambiar el enlace')),
     done.length > 0 && h('h2', {}, `Aprobadas (${done.length})`), h('ul', { class: 'aportes' }, done.map(card)),
     ev.contribs.some((c) => c.image) && h('div', {}, h('a', { class: 'btn', href: `${url}/fotos.zip` }, 'Descargar todas las fotos')),
     !ev.contribs.length && h('p', { class: 'vacio' }, 'Todavía no ha llegado nada.')];

@@ -95,6 +95,13 @@ npm run admin -- clave correo@bar.es
 
 La primera activa una suscripción (`quitar` la retira), la segunda sube el aforo de un evento y la tercera genera una contraseña nueva.
 
+## Móviles con mala conexión
+
+- El turno del pulsador es de quien pulsa antes, no de quien llega antes. El servidor mide la red de cada móvil y descuenta lo que tarda, con un tope de 250 ms para que nadie gane mintiendo.
+- Los puntos por rapidez cuentan desde que la pregunta aparece en cada móvil.
+- Lo pulsado durante un corte se guarda y se envía solo al volver, si la prueba sigue abierta.
+- Los topes están al principio de `server/live.js`.
+
 ## Límites conocidos
 
 - Un solo proceso: las salas en directo viven en memoria, con copia en disco para sobrevivir a un reinicio.
@@ -111,4 +118,16 @@ Los ficheros de `public/js` y `public/css` se escriben en moderno; `server/estat
 
 ```bash
 npm test
+```
+
+Una sala de 300 móviles con redes distintas, con tiempos de respuesta y reparto de turnos (el número es opcional):
+
+```bash
+node test/carga.js 300
+```
+
+Cortes de wifi en un navegador de verdad (necesita Playwright):
+
+```bash
+node test/moviles/cortes.cjs
 ```
