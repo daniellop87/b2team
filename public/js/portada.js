@@ -57,7 +57,8 @@ oir.addEventListener('click', async () => {
 $('juegos').append(...Object.entries(PRUEBAS).map(([k, p]) => h('li', {}, icono(k), h('div', {}, h('strong', {}, p.name), h('p', {}, p.desc)))));
 $('cuadrilla').append(...[[0, 1, 1], [2, 0, 4], [4, 4, 0], [3, 2, 2], [1, 7, 6]].map((a) => avatar(a)));
 act(async () => {
-  const { plans, free } = await api('/api/planes');
+  const { plans, free, sofarra } = await api('/api/planes');
+  if (sofarra) for (const a of document.querySelectorAll('[data-sofarra]')) { a.href = sofarra; a.closest('[hidden]')?.removeAttribute('hidden'); }
   $('gratis').textContent = `Pruébalo gratis con hasta ${free} personas. Los precios son finales, con impuestos incluidos.`;
   $('planes').replaceChildren(...Object.values(plans).map((p) => h('article', {}, h('h3', {}, p.name), h('p', { class: 'precio' }, euros(p.price), h('small', {}, p.per === 'mes' ? ' al mes' : ' por evento')), h('p', {}, p.blurb), h('p', {}, `Hasta ${p.capacity} personas.`))));
 })();

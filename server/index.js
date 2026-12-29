@@ -153,7 +153,9 @@ app.post('/api/cuenta/borrar', auth, async (req, res) => {
 });
 app.post('/api/salir', (req, res) => { endSession(req, res); res.json({ ok: true }); });
 app.get('/api/yo', auth, (req, res) => { const u = pubUser(req.user); res.json({ ...u, billing: u.billing && !enApp(req) }); });
-app.get('/api/planes', (req, res) => res.json({ plans: enApp(req) ? {} : PLANS, free: FREE_CAPACITY, paymentsOn: paymentsOn && !enApp(req), correoOn, enApp: enApp(req) }));
+// Sofarra, la aplicación hermana para casa. Solo se recomienda si tiene dirección, y nunca dentro de las aplicaciones.
+const SOFARRA = (() => { try { const u = new URL(process.env.SOFARRA_URL || ''); if (u.protocol !== 'https:') return null; u.search = '?de=hazpina&utm_source=hazpina&utm_medium=web'; return u.href; } catch { return null; } })();
+app.get('/api/planes', (req, res) => res.json({ sofarra: enApp(req) ? null : SOFARRA, plans: enApp(req) ? {} : PLANS, free: FREE_CAPACITY, paymentsOn: paymentsOn && !enApp(req), correoOn, enApp: enApp(req) }));
 
 // ---------- eventos ----------
 const itemsOf = (evId) => all('SELECT * FROM items WHERE event_id=? ORDER BY pos', evId).map((i) => ({ id: i.id, type: i.type, data: JSON.parse(i.data) }));

@@ -33,7 +33,7 @@ before(async () => {
     });
   });
   await new Promise((r) => smtp.listen(0, '127.0.0.1', r));
-  Object.assign(process.env, { DATA_DIR: datos, PORT: '0', INTRO_MS: '100', SMTP_URL: `smtp://127.0.0.1:${smtp.address().port}?ignoreTLS=true`, CORREO_DE: 'hola@ejemplo.es', BASE_URL: 'https://ejemplo.es', LEGAL_NOMBRE: 'Ana <b>' });
+  Object.assign(process.env, { SOFARRA_URL: 'https://sofarra.ejemplo', DATA_DIR: datos, PORT: '0', INTRO_MS: '100', SMTP_URL: `smtp://127.0.0.1:${smtp.address().port}?ignoreTLS=true`, CORREO_DE: 'hola@ejemplo.es', BASE_URL: 'https://ejemplo.es', LEGAL_NOMBRE: 'Ana <b>' });
   ({ server } = await import('../server/index.js'));
   db = await import('../server/db.js');
   if (!server.listening) await new Promise((r) => server.once('listening', r));
@@ -146,7 +146,7 @@ test('aplicaciones: ni precios ni cobros dentro, inicio propio y enlaces verific
   const ua = { 'user-agent': 'Mozilla/5.0 (Linux; Android 14) HazPinaApp/1.0' }, pide = (u, o) => fetch(base + u, { redirect: 'manual', ...o, headers: { ...ua, ...o?.headers } });
   const r = await pide('/'); assert.equal(r.status, 302); assert.equal(r.headers.get('location'), '/app');
   const p = await (await pide('/api/planes')).json(); assert.deepEqual([p.plans, p.paymentsOn, p.enApp], [{}, false, true]);
-  assert.ok(Object.keys((await call('GET', '/api/planes')).body.plans).length);
+  assert.ok(Object.keys((await call('GET', '/api/planes')).body.plans).length); assert.equal(p.sofarra, null); assert.equal((await call('GET', '/api/planes')).body.sofarra, 'https://sofarra.ejemplo/?de=hazpina&utm_source=hazpina&utm_medium=web');
   assert.doesNotMatch(await (await pide('/legal/condiciones')).text(), /\d €/); assert.match(await (await fetch(`${base}/legal/condiciones`)).text(), /\d €/);
   await alta('app@ejemplo.es');
   assert.equal((await pide('/api/pagar', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: '{}' })).status, 403);
