@@ -24,11 +24,16 @@ final class Partida: XCTestCase {
         nombre.tap(); nombre.typeText("Vega\n")
         if entrar.exists && entrar.isHittable { entrar.tap() }
         foto(app, "2-dentro")
-        let respuesta = web.buttons.containing(NSPredicate(format: "label CONTAINS 'Tres'")).firstMatch
+        let respuesta = web.buttons.matching(NSPredicate(format: "label CONTAINS 'Tres'")).firstMatch
         XCTAssertTrue(respuesta.waitForExistence(timeout: 30), "No sale la pregunta")
         foto(app, "3-pregunta")
+        // El nombre de arriba no queda debajo de la hora ni de la isla.
+        let arriba = web.staticTexts["Vega"].firstMatch
+        XCTAssertTrue(arriba.exists, "No se ve el nombre")
+        XCTAssertGreaterThanOrEqual(arriba.frame.minY, web.frame.minY)
+        XCTAssertGreaterThanOrEqual(web.frame.minY, 20, "La web tapa la barra de la hora")
         respuesta.tap()
-        let puesto = web.staticTexts.containing(NSPredicate(format: "label CONTAINS 'puesto 1'")).firstMatch
+        let puesto = web.staticTexts.matching(NSPredicate(format: "label CONTAINS 'puesto 1'")).firstMatch
         XCTAssertTrue(puesto.waitForExistence(timeout: 20), "No sale el resultado")
         foto(app, "4-resultado")
         let puntos = try String(contentsOf: URL(string: "http://localhost:3999/puntos")!, encoding: .utf8)

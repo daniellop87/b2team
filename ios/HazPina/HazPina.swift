@@ -4,25 +4,30 @@ import WebKit
 
 @main
 final class Aplicacion: UIResponder, UIApplicationDelegate {
-    var window: UIWindow?
-    private let pagina = Pagina()
-
     func application(_ app: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         // La música y el presentador suenan aunque el iPhone esté en silencio, como en un reproductor.
         try? AVAudioSession.sharedInstance().setCategory(.playback, options: .mixWithOthers)
         app.isIdleTimerDisabled = true
-        let v = UIWindow(frame: UIScreen.main.bounds)
+        return true
+    }
+}
+
+final class Escena: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+    private let pagina = Pagina()
+
+    func scene(_ escena: UIScene, willConnectTo s: UISceneSession, options o: UIScene.ConnectionOptions) {
+        guard let e = escena as? UIWindowScene else { return }
+        if let u = o.userActivities.first?.webpageURL, pagina.esNuestra(u) { pagina.abre(u) }
+        let v = UIWindow(windowScene: e)
         v.rootViewController = pagina
         v.makeKeyAndVisible()
         window = v
-        return true
     }
 
     // Un QR o un enlace de la web abierto con la cámara del iPhone
-    func application(_ app: UIApplication, continue a: NSUserActivity, restorationHandler: @escaping ([UIUserActivityRestoring]?) -> Void) -> Bool {
-        guard let u = a.webpageURL, pagina.esNuestra(u) else { return false }
-        pagina.abre(u)
-        return true
+    func scene(_ escena: UIScene, continue a: NSUserActivity) {
+        if let u = a.webpageURL, pagina.esNuestra(u) { pagina.abre(u) }
     }
 }
 
@@ -30,6 +35,8 @@ final class Aplicacion: UIResponder, UIApplicationDelegate {
 final class Pagina: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, WKDownloadDelegate {
     private var web: WKWebView!
     private var pendiente: URL?
+    private var fallida: URL?
+    private var color: NSKeyValueObservation?
     private var descargas: [ObjectIdentifier: URL] = [:]
     private let sinConexion = UIStackView()
 
@@ -58,20 +65,30 @@ final class Pagina: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScri
         web.allowsBackForwardNavigationGestures = true
         web.isOpaque = false
         web.backgroundColor = view.backgroundColor
-        web.scrollView.contentInsetAdjustmentBehavior = .never // la web ya deja sitio a la muesca
+        web.scrollView.contentInsetAdjustmentBehavior = .never
         web.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(web)
         NSLayoutConstraint.activate([
-            web.topAnchor.constraint(equalTo: view.topAnchor), web.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            web.leadingAnchor.constraint(equalTo: view.leadingAnchor), web.trailingAnchor.constraint(equalTo: view.trailingAnchor)
+            // Arriba y a los lados se respeta la muesca y la hora; abajo, la web ya deja su margen.
+            web.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor), web.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            web.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor), web.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor)
         ])
         preparaSinConexion()
+        // La franja de la hora toma el color de la página, y la hora se pone clara u oscura para que se lea.
+        color = web.observe(\.themeColor) { [weak self] w, _ in
+            self?.view.backgroundColor = w.themeColor ?? UIColor(named: "Hoja")
+            self?.setNeedsStatusBarAppearanceUpdate()
+        }
         web.load(URLRequest(url: pendiente ?? servidor.appendingPathComponent("app")))
     }
 
     override var prefersStatusBarHidden: Bool { grande }
     override var prefersHomeIndicatorAutoHidden: Bool { grande }
-    override var preferredStatusBarStyle: UIStatusBarStyle { .default }
+    override var preferredStatusBarStyle: UIStatusBarStyle {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        (view.backgroundColor ?? .black).getRed(&r, green: &g, blue: &b, alpha: &a)
+        return 0.299 * r + 0.587 * g + 0.114 * b > 0.5 ? .darkContent : .lightContent
+    }
     private var grande: Bool { web?.url?.path.hasPrefix("/pantalla/") ?? false }
 
     // ---------- navegación ----------
@@ -96,13 +113,17 @@ final class Pagina: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScri
 
     func webView(_ w: WKWebView, didCommit n: WKNavigation!) {
         sinConexion.isHidden = true
+        fallida = nil
         setNeedsStatusBarAppearanceUpdate()
         setNeedsUpdateOfHomeIndicatorAutoHidden()
     }
 
     func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
         let c = (e as NSError).code
-        if c != NSURLErrorCancelled && c != 102 { sinConexion.isHidden = false } // 102: la página se ha convertido en descarga
+        if c != NSURLErrorCancelled && c != 102 {
+            fallida = (e as NSError).userInfo[NSURLErrorFailingURLErrorKey] as? URL
+            sinConexion.isHidden = false
+        } // 102: la página se ha convertido en descarga
     }
 
     func webViewWebContentProcessDidTerminate(_ w: WKWebView) { w.reload() }
@@ -119,7 +140,10 @@ final class Pagina: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScri
         sinConexion.axis = .vertical
         sinConexion.spacing = 24
         sinConexion.isHidden = true
-        sinConexion.backgroundColor = view.backgroundColor
+        sinConexion.backgroundColor = UIColor(named: "Hoja")
+        sinConexion.isLayoutMarginsRelativeArrangement = true
+        sinConexion.layoutMargins = UIEdgeInsets(top: 24, left: 16, bottom: 24, right: 16)
+        sinConexion.layer.cornerRadius = 16
         sinConexion.addArrangedSubview(t)
         sinConexion.addArrangedSubview(b)
         sinConexion.translatesAutoresizingMaskIntoConstraints = false
@@ -131,7 +155,7 @@ final class Pagina: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScri
         ])
     }
 
-    private func reintenta() { web.load(URLRequest(url: web.url ?? servidor.appendingPathComponent("app"))) }
+    private func reintenta() { web.load(URLRequest(url: fallida ?? web.url ?? servidor.appendingPathComponent("app"))) }
 
     // ---------- cámara, avisos e impresión ----------
     func webView(_ w: WKWebView, requestMediaCapturePermissionFor o: WKSecurityOrigin, initiatedByFrame f: WKFrameInfo, type: WKMediaCaptureType, decisionHandler d: @escaping (WKPermissionDecision) -> Void) {

@@ -39,6 +39,8 @@ export const euros = (c) => `${(c / 100).toLocaleString('es-ES')} €`;
 export function vestir(el, look) {
   for (const [k, v] of Object.entries(variables(look))) el.style.setProperty(k, v);
   el.dataset.letra = (TEMAS[look?.theme] || TEMAS.pina).letra;
+  // La franja de la hora del móvil toma el color del evento.
+  if (el === document.documentElement) document.querySelector('meta[name=theme-color]')?.setAttribute('content', el.style.getPropertyValue('--fondo').trim());
   return el;
 }
 

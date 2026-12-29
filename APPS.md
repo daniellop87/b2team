@@ -91,7 +91,11 @@ cd ios && xcodegen && open HazPina.xcodeproj
 
 3. En *Signing & Capabilities* elige tu equipo. Conecta el iPhone y dale a ▶ para probarla.
 4. *Product → Archive → Distribute App* la envía a App Store Connect. En cada subida nueva aumenta `CURRENT_PROJECT_VERSION` en `ios/project.yml` y vuelve a ejecutar `xcodegen`.
-5. Pon tu Team ID en `APPLE_EQUIPO`, dentro de `ajustes.txt`, para que los QR se abran en la aplicación.
+5. En la ficha de la App Store:
+   - **Privacidad de la app**: marca nombre, correo, fotos y otro contenido del usuario, vinculados a la persona y sin seguimiento.
+   - **Política de privacidad**: `https://hazpina.com/legal/privacidad`.
+   - **Información para la revisión**: un usuario y una contraseña de prueba.
+6. Pon tu Team ID en `APPLE_EQUIPO`, dentro de `ajustes.txt`, para que los QR se abran en la aplicación.
 
 **Aviso:** Apple rechaza a veces las aplicaciones que son «solo una web» (norma 4.2). Esta tiene lector de QR, cámara, voz, impresión y pantalla grande, pero no hay garantía de que la acepten.
 

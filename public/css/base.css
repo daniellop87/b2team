@@ -75,3 +75,5 @@ dialog:not([open]) { display: none; } dialog.casero { position: fixed; z-index: 
 .viejo .respuestas button > * + *, .viejo .logo > * + *, .viejo .quien > * + *, .viejo .auto > * + *, .viejo .casilla > * + *, .viejo .opciones > div > * + *, .viejo .tele footer > * + *, .viejo .cabecera > * + * { margin-left: .6em; }
 @media (max-width: 379px) { .cabecera .logo { font-size: 1.2rem; } .cabecera .btn { padding: .5em .8em; } .cabecera .btn, .cabecera a { white-space: nowrap; } }
 .lectura { width: calc(100vw - 32px); max-width: 640px; max-height: calc(100vh - 48px); overflow: auto; color: var(--tinta); } .lectura h2 { font-size: 1.15rem; margin: 1.2em 0 .3em; } .lectura ul { padding-left: 1.2em; } .lectura .btn { position: sticky; bottom: 0; width: 100%; margin-top: 18px; }
+/* Móvil tumbado en el navegador: el texto no se mete debajo de la muesca */
+body:not(.proyecta) { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
