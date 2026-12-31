@@ -125,12 +125,37 @@ sudo bash scripts/instalar-actualizador.sh
 - Actualiza entre las 4:00 y las 8:00 y nunca con gente jugando. El horario se cambia en el panel, en «Sistema», donde también hay un botón para no esperar.
 - Antes hace una copia. Si la versión nueva no arranca, vuelve a la anterior y lo avisa en el panel.
 - No toques a mano los ficheros del programa en el servidor: si encuentra cambios, no actualiza.
-- La carpeta del servidor tiene que haberse descargado con `git clone` y estar en `main`. Si haces privado el repositorio, crea en GitHub una clave de despliegue de solo lectura para ese servidor.
+- La carpeta del servidor tiene que haberse descargado con `git clone` y estar en `main`. Si el repositorio es privado, dale antes una clave al servidor (más abajo).
+- Al fusionar una propuesta de cambios en GitHub, usa «Create a merge commit». Con «Squash» o «Rebase», un servidor que ya tenga esos cambios no podría actualizarse solo.
 
 Lo que ha hecho se ve con:
 
 ```bash
 journalctl -u haz-pina-actualizar -n 50
+```
+
+### Con el repositorio privado
+
+El servidor lee GitHub con una clave propia, que solo sirve para este repositorio y no puede cambiar nada. Hazlo en la carpeta del proyecto, con el usuario dueño de la carpeta y sin `sudo`.
+
+Crea la clave y enseña la parte pública:
+
+```bash
+mkdir -p -m 700 ~/.ssh && ssh-keygen -t ed25519 -N "" -C "servidor hazpina.com" -f ~/.ssh/hazpina && cat ~/.ssh/hazpina.pub
+```
+
+Copia la línea que empieza por `ssh-ed25519`. En GitHub, dentro del repositorio, entra en «Settings», «Deploy keys», «Add deploy key». Pégala y deja sin marcar «Allow write access».
+
+Haz que esta carpeta use la clave:
+
+```bash
+git config core.sshCommand "ssh -i ~/.ssh/hazpina -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" && git remote set-url origin git@github.com:daniellop87/b2team.git
+```
+
+Comprueba que puede leerlo:
+
+```bash
+git fetch origin main && echo Conectado
 ```
 
 ## 7. Gestionarlo con un agente de IA
