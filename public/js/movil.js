@@ -18,15 +18,17 @@ export function movil(s, send, store) {
 }
 const denuncia = () => h('p', { class: 'letrapequena' }, h('a', { href: '/legal/denunciar', target: '_blank' }, 'Denunciar un nombre o una foto'));
 const lobby = (s, send) => (s.teams.length && !s.teams.includes(s.me.team) ? [h('h1', {}, 'Elige tu equipo'), h('p', {}, 'Ahora se juega por equipos.'), h('div', { class: 'eligeequipo' }, s.teams.map((t) => h('button', { type: 'button', class: 'btn', onclick: () => send({ t: 'team', team: t }) }, t)))] : [avatar(s.me.avatar, 'grande'), h('h1', {}, 'Ya estás dentro'), h('p', {}, 'Mira la pantalla: empezamos enseguida.'),
-  ['boda', 'cumple', 'despedida'].includes(s.kind) && h('a', { class: 'btn', href: `/aportar/${s.contrib}`, target: '_blank' }, 'Mandar una foto o una anécdota'), s.code && denuncia()]);
+  (s.pide || ['boda', 'cumple', 'despedida'].includes(s.kind)) && h('a', { class: 'btn', href: `/aportar/${s.contrib}`, target: '_blank' }, s.pide ? 'Contestar a lo que te piden' : 'Mandar una foto o una anécdota'), s.code && denuncia()]);
 const ready = (s) => [h('div', { class: 'ficha' }, icono(s.item.type)), h('p', { class: 'tipo' }, PRUEBAS[s.item.type].name), h('h1', { class: largo(s.item.text) }, s.item.text), h('p', {}, PRUEBAS[s.item.type].regla), extra(s.item), rombo({ deadline: s.deadline, total: s.intro / 1000 })];
 
+const m0 = (s) => s.me.team;
 function open(s, send, store) {
   const it = s.item, done = s.me.answer !== undefined, reloj = it.time && rombo({ deadline: s.deadline, total: it.time, frozen: s.frozen });
   const answer = (value) => send({ t: 'answer', item: it.id, value });
   const enviada = (texto) => [reloj, h('h1', {}, 'Respuesta enviada'), h('p', { class: 'cita' }, texto), h('p', {}, 'A esperar al resto.')];
   switch (it.type) {
     case 'slide': return titulo(s);
+    case 'reto': { const r = s.reto, e = !r.together && r.equipos[r.turno], mio = e && e === m0(s); return [s.deadline && rombo({ deadline: s.deadline, total: it.time }), h('h1', { class: largo(it.text) }, it.text), r.rules && h('p', {}, r.rules), h('p', { class: 'cita', role: 'status' }, r.together ? 'Jugáis todos los equipos a la vez' : !e ? 'Jugáis todos juntos' : r.estado === 'fin' ? `${mio ? 'Lleváis' : `${e} lleva`} ${r.puntos[r.turno] === 1 ? '1 acierto' : `${r.puntos[r.turno]} aciertos`}` : mio ? '¡Os toca a vosotros!' : `Le toca a ${e}`)]; }
     case 'bingo': return carton(s, send, store);
     case 'pulsador': return pulsador(s, send);
     case 'orden': return done ? enviada(h('span', {}, s.me.answer.map((v, i) => h('span', { class: 'linea' }, `${i + 1}. ${it.options[v]}`)))) : [reloj, titulo(s), orden(it, answer)];
@@ -65,6 +67,7 @@ function reveal(s) {
     case 'numero': return [gana('Lejos'), h('p', { class: 'cita' }, `Era ${num(s.answer)} ${it.unit || ''}`), a !== undefined && h('p', {}, `Tú dijiste ${num(a)}`), puesto];
     case 'orden': return [gana('Ni una en su sitio'), h('ol', { class: 'cita' }, s.solution.map((o) => h('li', {}, o))), puesto];
     case 'pulsador': return [h('h1', {}, m.won ? '¡Bien dicho!' : s.winner ? `Punto para ${s.winner.name}` : 'Nadie lo ha sabido'), s.answer && h('p', { class: 'cita' }, s.answer), puesto];
+    case 'reto': { const r = s.reto, n = (r.puntos[r.equipos.indexOf(m.team)] || 0) * r.valor; return [h('h1', { class: 'enorme' }, n ? `+${num(n)}` : m.team ? 'Esta vez no' : '¡Bien jugado!'), m.team && h('p', {}, n ? 'Para cada persona de tu equipo' : 'Tu equipo no ha puntuado'), puesto]; }
     case 'poll': { const n = s.counts.reduce((x, y) => x + y, 0) || 1; return [h('h1', { class: largo(it.text) }, it.text), h('ul', { class: 'barras' }, it.options.map((o, i) => h('li', {}, h('span', {}, o), h('b', {}, `${Math.round(s.counts[i] / n * 100)} %`), h('i', { class: `r${i}`, vars: { '--p': `${s.counts[i] / n * 100}%` } }))))]; }
     case 'bingo': return [h('h1', {}, s.bingo ? (m.won || s.bingo === m.name ? '¡Bingo! Es tuyo' : `Bingo de ${s.bingo}`) : 'Fin del bingo'), puesto];
     default: return [h('h1', {}, 'Mira la pantalla'), h('p', {}, 'Están saliendo las respuestas de todos.')];

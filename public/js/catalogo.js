@@ -1,6 +1,6 @@
 // Datos puros: los usan tanto el servidor como el navegador.
 export const MARCA = 'Haz Piña';
-export const MAX_EQUIPOS = 60, MAX_NOMBRE_EQUIPO = 24;
+export const MAX_EQUIPOS = 60, MAX_NOMBRE_EQUIPO = 24, MAX_PETICIONES = 10;
 
 // Acepta "1.234,5", "1234.5" y "1,234,567". Devuelve null si no es un número.
 export function number(v) {
@@ -21,6 +21,15 @@ export const TIPOS = {
   empresa: { name: 'Equipo de empresa', short: 'Empresa', desc: 'Rompehielos, votaciones y retos por equipos, en sala o por videollamada.', theme: 'oficina', title: 'Encuentro de equipo', gente: ['persona conectada', 'personas conectadas'], bienvenida: 'Entra con tu móvil u ordenador' },
 };
 
+// Ideas para pedir a cada invitado antes del evento.
+export const IDEAS = {
+  bar: [['texto', '¿Qué canción no puede faltar?'], ['texto', 'Cuenta algo de ti que nadie se crea'], ['foto', 'Una foto tuya de hace diez años']],
+  boda: [['foto', 'Una foto tuya con la pareja'], ['texto', '¿Cómo conociste a la pareja?'], ['foto', 'Una foto tuya de pequeño'], ['texto', 'Un consejo para la pareja']],
+  cumple: [['foto', 'Una foto tuya con quien cumple'], ['texto', '¿Cuál es tu mejor recuerdo juntos?'], ['foto', 'Una foto tuya de pequeño'], ['texto', '¿Qué le regalarías si el dinero diera igual?']],
+  despedida: [['foto', 'La peor foto que tengas de quien se casa'], ['texto', 'Cuenta una anécdota que se pueda contar'], ['foto', 'Una foto tuya de pequeño'], ['texto', '¿Qué no hará nunca después de casarse?']],
+  empresa: [['foto', 'Una foto tuya de pequeño'], ['texto', '¿Cuál fue tu primer trabajo?'], ['texto', 'Cuenta algo de ti que nadie del equipo sepa'], ['foto', 'Una foto de tu mesa de trabajo']],
+};
+
 // ---------- juegos ----------
 export const PRUEBAS = {
   quiz: { name: 'Pregunta', desc: 'Con respuesta correcta. Cuenta la rapidez.', regla: 'Cuanto antes aciertes, más puntos' },
@@ -31,6 +40,7 @@ export const PRUEBAS = {
   poll: { name: 'Votación', desc: 'Sin respuesta correcta: a ver qué vota la sala.', regla: 'No hay respuesta mala: vota' },
   nube: { name: 'Nube de palabras', desc: 'Una palabra cada uno. Las repetidas crecen.', regla: 'Una o dos palabras' },
   text: { name: 'Respuesta libre', desc: 'Frases cortas que salen juntas en pantalla.', regla: 'Escribe lo que quieras' },
+  reto: { name: 'Reto por equipos', desc: 'Mímica, relevos y juegos de pie. La pantalla lleva las reglas, el turno, el tiempo y los puntos.', regla: 'Se juega de pie, con tu equipo' },
   slide: { name: 'Foto o mensaje', desc: 'Una pausa para enseñar algo.', regla: '' },
 };
 // ---------- sonido ----------

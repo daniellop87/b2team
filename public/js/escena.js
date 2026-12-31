@@ -1,6 +1,7 @@
 // La pantalla grande. La usan la tele, las vistas previas del editor y la portada: lo que ves es lo que sale.
 import { PRUEBAS, TEMAS, TIPOS } from './catalogo.js';
 import { clock, h, LETTERS, num, plural, rombo, vestir } from './comun.js';
+import { lideres } from './locutor.js';
 import { avatar, decoracion, icono, logo } from './marca.js';
 
 const size = (t) => (t.length > 130 ? 'xl' : t.length > 60 ? 'largo' : '');
@@ -89,11 +90,28 @@ function pregunta(s, ctx) {
     case 'bingo': return bingo(s);
     case 'slide': return h('section', { class: `diapo ${it.image ? '' : 'solotexto'}` }, it.image && h('img', { src: it.src || `/media/${it.image}`, alt: '' }), it.text && h('h1', { class: size(it.text) }, it.text));
     case 'pulsador': return pulsador(s, ctx);
+    case 'reto': return reto(s, ctx);
     case 'orden': return h('section', { class: 'juego' }, cabecera(s, ctx), h('ul', { class: `fichas ${it.options.length === 4 ? 'cuatro' : ''}` }, it.options.map((o, i) => h('li', { class: `r${i % 4}` }, o))), pista('Tócalas en orden en tu móvil', 'orden'));
     case 'numero': return h('section', { class: 'juego' }, cabecera(s, ctx), pista(`Escribe tu cifra${it.unit ? ` (${it.unit})` : ''} en el móvil`, 'numero'));
     case 'text': case 'nube': return h('section', { class: 'juego' }, cabecera(s, ctx), pista(it.type === 'nube' ? 'Escribe una palabra en el móvil' : 'Escribe tu respuesta en el móvil', it.type));
     default: return h('section', { class: 'juego' }, cabecera(s, ctx), opciones(s));
   }
+}
+const marcador = (r, actual) => {
+  const l = r.equipos.map((name, i) => ({ name, n: r.puntos[i], i }));
+  if (l.length > 7) l.sort((a, b) => b.n - a.n || a.i - b.i);
+  return l[0].name && h('ol', { class: 'marcador' }, l.slice(0, 7).map((e) => h('li', { class: e.i === actual ? 'ahora' : '' }, h('span', {}, e.name), h('b', {}, e.n))));
+};
+function reto(s, ctx) {
+  const r = s.reto, equipo = !r.together && r.equipos[r.turno], corre = r.estado === 'corre';
+  return h('section', { class: 'reto' }, h('div', { class: 'cancha' },
+    h('h1', { class: corre ? 'menor' : s.item.text.length > 26 ? 'largo' : '' }, s.item.text), !corre && r.estado !== 'fin' && r.rules && h('p', { class: `reglas ${r.rules.length > 130 ? 'largas' : ''}` }, r.rules),
+    r.estado === 'fin' && h('p', { class: 'grita' }, '¡Tiempo!'),
+    corre && s.tarjeta && h('p', { class: 'tarjeta' }, s.tarjeta),
+    h('div', { class: 'juega' }, corre && rombo({ deadline: s.deadline, total: s.item.time, frozen: s.frozen, onTick: ctx.onTick }),
+      h('div', {}, equipo ? [h('p', {}, r.estado === 'antes' ? 'Le toca a' : corre ? 'Juega' : 'Ha jugado'), h('strong', { class: equipo.length > 14 ? 'largo' : '' }, equipo)] : h('strong', { class: 'largo' }, r.together ? 'Juegan todos a la vez' : 'Jugáis todos juntos'),
+        !r.together && r.estado !== 'antes' && h('p', {}, r.hechas === 1 ? '1 acierto' : `${r.hechas} aciertos`)))),
+  marcador(r, r.together ? -1 : r.turno));
 }
 function pulsador(s, ctx) {
   const [first, ...rest] = s.buzz || [];
@@ -104,6 +122,7 @@ function resultado(s, ctx) {
   const it = s.item;
   switch (it.type) {
     case 'bingo': return h('section', { class: 'cartela' }, h('h1', {}, s.bingo ? '¡Bingo!' : 'Fin del bingo'), s.bingo && h('p', {}, s.bingo));
+    case 'reto': { const g = lideres(s.reto); return h('section', { class: 'reto fin' }, h('div', { class: 'cancha' }, h('p', { class: 'reglas' }, it.text), h('h1', {}, !s.reto.equipos[0] ? '¡Bien jugado!' : !g.length ? 'Nadie ha puntuado' : g.length > 1 ? 'Empate' : `Gana ${g[0]}`), g.length > 0 && h('p', { class: 'reglas' }, `${g.length > 1 ? `${g.slice(0, 3).join(', ')}: ` : ''}+${num(Math.max(...s.reto.puntos) * s.reto.valor)} puntos por persona`)), marcador(s.reto, -1)); }
     case 'pulsador': return h('section', { class: 'cartela' }, s.winner && avatar(s.winner.avatar), h('h1', {}, s.winner ? s.winner.name : 'Nadie lo ha sabido'), s.answer && h('p', {}, s.answer));
     case 'numero': return h('section', { class: 'juego' }, cabecera(s, ctx), h('div', { class: 'cifra' }, h('div', {}, h('strong', {}, num(s.answer)), it.unit && h('span', {}, it.unit)),
       h('ol', { class: 'tabla' }, (s.near || []).map((p, i) => h('li', { vars: { '--i': i } }, avatar(p.avatar), h('span', {}, p.name, p.points > 0 && h('small', {}, `+${num(p.points)}`)), h('b', {}, num(p.value)))))));

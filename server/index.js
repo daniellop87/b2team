@@ -345,10 +345,10 @@ const enDirecto = (room) => room.views().host();
 app.get('/api/eventos/:id/directo', auth, owned, (req, res) => res.json(enDirecto(getRoom(req.ev.id))));
 app.post('/api/eventos/:id/mando', auth, owned, (req, res) => {
   const { accion, objeto, activo, sonido } = req.body, room = getRoom(req.ev.id), antes = JSON.stringify(room.state);
-  if (!Object.hasOwn(MANDO, String(accion))) fail(400, `Esa acción no existe. Las que hay son: ${Object.keys(MANDO).join(', ')}`);
+  if (typeof accion !== 'string' || !Object.hasOwn(MANDO, accion)) fail(400, `Esa acción no existe. Las que hay son: ${Object.keys(MANDO).join(', ')}`);
   if (['ir_a', 'expulsar', 'ocultar'].includes(accion) && !objeto) fail(400, 'Falta «objeto»');
   if (accion === 'expulsar' && !room.players.has(String(objeto))) fail(404, 'Ese participante no está');
-  room.command({ a: MANDO[accion], seq: room.state.seq, id: objeto, v: { ranking: 'ranking', album: 'wall', automatico: activo === true, sonido }[accion] });
+  room.command({ a: MANDO[accion], seq: room.state.seq, id: objeto, v: { ranking: 'ranking', album: 'wall', automatico: activo === true, sonido, reto_sumar: 1, reto_restar: -1 }[accion] });
   if (!['automatico', 'sonido', 'expulsar'].includes(accion) && JSON.stringify(room.state) === antes) fail(409, 'Eso no se puede hacer en este momento del concurso');
   res.json(enDirecto(room));
 });
@@ -403,10 +403,12 @@ app.post('/api/sala/:code/unirse', (req, res) => {
   res.json({ token: p.token });
 });
 
-app.get('/api/aportar/:token', (req, res) => { const ev = byToken(req.params.token); res.json({ title: ev.title, kind: ev.kind, look: cleanConfig(JSON.parse(ev.config), ev.kind).look }); });
+app.get('/api/aportar/:token', (req, res) => { const ev = byToken(req.params.token); const c = cleanConfig(JSON.parse(ev.config), ev.kind); res.json({ title: ev.title, kind: ev.kind, look: c.look, peticiones: c.peticiones.filter((p) => p.text) }); });
 app.post('/api/aportar/:token', (req, res) => {
   const ev = byToken(req.params.token), b = req.body, author = str(b.author, 40), text = str(b.text, 240);
   if (!author) fail(400, 'Escribe tu nombre');
+  const pide = b.peticion !== undefined && (cleanConfig(JSON.parse(ev.config), ev.kind).peticiones.find((p) => p.id === b.peticion && p.text) || fail(409, 'Quien organiza ha cambiado las preguntas. Recarga la página.'));
+  if (pide) b.kind = pide.tipo === 'foto' ? 'photo' : 'anecdote';
   // Un tope por persona, y otro por evento para el disco: así nadie llena solo el álbum de los demás.
   let quien = /(?:^|;\s*)quien=([a-f0-9]{24})/.exec(req.headers.cookie || '')?.[1];
   if (!quien) res.cookie('quien', (quien = id()), { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 30 * 864e5 });
@@ -418,7 +420,8 @@ app.post('/api/aportar/:token', (req, res) => {
   if (b.kind === 'question') {
     data.options = (Array.isArray(b.options) ? b.options : []).map((o) => str(o, 80)).filter(Boolean).slice(0, 4);
     if (!text || data.options.length < 2) fail(400, 'Escribe la pregunta, la respuesta buena y al menos una falsa');
-  } else if (b.kind === 'anecdote' && !text) fail(400, 'Cuenta la anécdota');
+  } else if (b.kind === 'anecdote' && !text) fail(400, pide ? 'Escribe tu respuesta' : 'Cuenta la anécdota');
+  if (pide) data.peticion = { id: pide.id, text: pide.text };
   const media = b.kind === 'photo' ? saveImage(b.photo, 3e6) || fail(400, 'No hemos podido leer esa foto. Prueba con otra.') : null;
   run('INSERT INTO contribs (id, event_id, author, kind, data, media, status, created) VALUES (?,?,?,?,?,?,?,?)', id(), ev.id, author, b.kind, JSON.stringify(data), media, 'pending', Date.now());
   res.json({ ok: true });

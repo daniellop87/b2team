@@ -243,3 +243,33 @@ test('fechas del blog, aforo pagado y borrado con la suscripción ya cancelada',
   assert.equal((await pide('POST', '/api/cuenta/borrar', { password: 'contraseña1' }, u)).status, 409); db.run("UPDATE subs SET fin=1 WHERE id='sub_1'");
   assert.equal((await pide('POST', '/api/cuenta/borrar', { password: 'contraseña1' }, u)).status, 200);
 });
+
+test('un dato del tipo equivocado no se salta los permisos, y el portal de pagos es delicado', async () => {
+  const u = await alta('tipos@ejemplo.es'), k = await clave(u, 'leer', 'eventos');
+  const ev = (await pide('POST', '/api/v1/eventos', { kind: 'bar', title: 'T' }, { clave: k })).body.id;
+  assert.equal((await pide('POST', `/api/v1/eventos/${ev}/mando`, { accion: 'reiniciar' }, { clave: k })).status, 403);
+  assert.equal((await pide('POST', `/api/v1/eventos/${ev}/mando`, { accion: ['reiniciar'] }, { clave: k })).status, 400);
+  assert.equal((await pide('POST', `/api/eventos/${ev}/mando`, { accion: ['reiniciar'] }, u)).status, 400);
+  assert.ok((await usa(k, 'directo_mando', { id: ev, accion: ['reiniciar'] })).mal);
+  assert.equal((await pide('POST', '/api/v1/facturacion', {}, { clave: k })).status, 403);
+});
+
+test('OAuth: cambiar la contraseña anula lo que estaba a medias, y una renovación robada corta la conexión', async () => {
+  const u = await alta('robo@ejemplo.es'), ver = randomBytes(32).toString('base64url'), vuelta = 'https://agente.es/cb';
+  const { client_id } = (await pide('POST', '/oauth/registro', { client_name: 'Agente', redirect_uris: [vuelta] })).body;
+  const q = { client_id, redirect_uri: vuelta, response_type: 'code', code_challenge_method: 'S256', code_challenge: createHash('sha256').update(ver).digest('base64url'), scope: 'leer' };
+  assert.deepEqual((await pide('POST', '/api/oauth/peticion', q, u)).body.permisos.filter((p) => p.pide).map((p) => p.k), ['leer']);
+  const code = async (password) => new URL((await pide('POST', '/api/oauth/aceptar', { ...q, permisos: ['leer'], password }, u)).body.url).searchParams.get('code');
+  const token = (x) => pide('POST', '/oauth/token', null, { form: { client_id, ...x } }), canjea = (c) => token({ grant_type: 'authorization_code', code: c, redirect_uri: vuelta, code_verifier: ver }), renueva = (t) => token({ grant_type: 'refresh_token', refresh_token: t });
+  const viejo = await code('contraseña1');
+  const r = await pide('POST', '/api/cuenta/clave', { password: 'contraseña1', nueva: 'contraseña2' }, u); assert.equal(r.status, 200, r.text); if (r.set) u.cookie = r.set;
+  assert.equal((await canjea(viejo)).status, 400);
+  const uno = (await canjea(await code('contraseña2'))).body, dos = (await renueva(uno.refresh_token)).body; assert.ok(dos.access_token);
+  // Al momento puede ser el mismo programa repitiendo: no se corta. Más tarde, sí.
+  assert.equal((await renueva(uno.refresh_token)).status, 400); assert.equal((await pide('GET', '/api/v1/yo', null, { clave: dos.access_token })).status, 200);
+  db.run('UPDATE claves SET renovada=renovada-60000 WHERE user_id=?', u.id);
+  assert.equal((await renueva(uno.refresh_token)).status, 400); assert.equal((await pide('GET', '/api/v1/yo', null, { clave: dos.access_token })).status, 401); assert.equal((await renueva(dos.refresh_token)).status, 400);
+  // El programa se queda registrado aunque pasen días sin ninguna conexión.
+  db.run('UPDATE oauth_clientes SET created=1 WHERE id=?', client_id); await pide('POST', '/oauth/registro', { redirect_uris: [vuelta] });
+  assert.equal((await pide('POST', '/api/oauth/peticion', q, u)).status, 200);
+});

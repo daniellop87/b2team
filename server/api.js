@@ -27,7 +27,7 @@ export function claveDe(token) {
 }
 const nuevo = () => `hp_${randomBytes(32).toString('base64url')}`;
 
-const ritmo = limiter(300, 60e3), fallidas = limiter(200, 10 * 60e3), altas = limiter(30, H);
+const ritmo = limiter(300, 60e3), fallidas = limiter(200, 10 * 60e3), altas = limiter(300, H);
 const reta = (res, base) => res.set('WWW-Authenticate', `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource/mcp"`);
 
 // Va delante de todas las rutas de /api. Si viene una clave, la cookie no cuenta.
@@ -46,7 +46,15 @@ export function conClave({ fail, ipDe }) {
   };
 }
 // Después de leer el cuerpo: algunas acciones son delicadas según lo que se pida.
+// Con una clave, cada dato tiene que ser del tipo que dice la documentación: así lo que se comprueba es lo que se ejecuta.
+const TIPO = { string: (v) => typeof v === 'string', integer: Number.isInteger, number: Number.isFinite, boolean: (v) => typeof v === 'boolean', array: Array.isArray, object: (v) => typeof v === 'object' && !Array.isArray(v) };
 export const cuidado = (fail) => (req, _res, next) => {
+  if (req.clave && req.body && typeof req.body === 'object') for (const [k, p] of Object.entries(req.operacion.props)) {
+    const v = Object.hasOwn(req.body, k) ? req.body[k] : undefined;
+    if (v === undefined || v === null || !p.type) continue;
+    if (![p.type].flat().some((t) => TIPO[t](v))) fail(400, `«${k}» no es del tipo esperado: ${[p.type].flat().join(' o ')}`);
+    if (p.enum && !p.enum.includes(v)) fail(400, `«${k}» tiene que ser uno de estos: ${p.enum.join(', ')}`);
+  }
   if (req.clave && esDelicada(req.operacion, req.body) && !req.clave.permisos.includes('delicado')) fail(403, 'A esta clave le falta el permiso «delicado» para hacer esto');
   next();
 };
@@ -63,7 +71,7 @@ export function montarApi(app, { auth, fail, confirmPass, baseUrl, ipDe, puerto 
   app.post('/api/claves', auth, async (req, res) => {
     const nombre = str(req.body.nombre, 60) || fail(400, 'Ponle un nombre, para saber dónde la usas'), permisos = permisosDe(req.body.permisos, req.user), dias = Number(req.body.dias);
     if (!permisos.length) fail(400, 'Marca al menos un permiso');
-    if (get('SELECT COUNT(*) n FROM claves WHERE user_id=?', req.user.id).n >= 50) fail(409, 'Tienes demasiadas claves. Quita las que no uses.');
+    if (get('SELECT COUNT(*) n FROM claves WHERE user_id=? AND cliente IS NULL AND (caduca IS NULL OR caduca>?)', req.user.id, Date.now()).n >= 50) fail(409, 'Tienes demasiadas claves. Quita las que no uses.');
     await confirmPass(req);
     const clave = nuevo(), cid = id();
     run('INSERT INTO claves (id, user_id, nombre, hash, pista, permisos, created, caduca) VALUES (?,?,?,?,?,?,?,?)', cid, req.user.id, nombre, sha(clave), clave.slice(-4), permisos.join(' '), Date.now(), [30, 90, 365].includes(dias) ? Date.now() + dias * DIA : null);
@@ -82,7 +90,8 @@ export function montarApi(app, { auth, fail, confirmPass, baseUrl, ipDe, puerto 
     if (!altas(ipDe(req))) return malo(res, 'temporarily_unavailable', 'Demasiados registros seguidos', 429);
     const uris = Array.isArray(req.body?.redirect_uris) ? req.body.redirect_uris.map(String).slice(0, 10) : [];
     if (!uris.length || uris.some((u) => u.length > 500 || !destino(u))) return malo(res, 'invalid_redirect_uri', 'Las direcciones de vuelta tienen que ser https, o http en este mismo equipo');
-    run("DELETE FROM oauth_clientes WHERE created<? AND id NOT IN (SELECT cliente FROM claves WHERE cliente IS NOT NULL)", Date.now() - 2 * DIA);
+    run('DELETE FROM oauth_clientes WHERE ((usado IS NULL AND created<?) OR usado<?) AND id NOT IN (SELECT cliente FROM claves WHERE cliente IS NOT NULL)', Date.now() - 2 * DIA, Date.now() - 365 * DIA);
+    if (get('SELECT COUNT(*) n FROM oauth_clientes WHERE usado IS NULL').n >= 5000) return malo(res, 'temporarily_unavailable', 'Demasiados registros. Prueba más tarde.', 429);
     const c = id(16), nombre = str(req.body.client_name, 60) || 'Un programa';
     run('INSERT INTO oauth_clientes (id, nombre, vuelta, created) VALUES (?,?,?,?)', c, nombre, JSON.stringify(uris), Date.now());
     res.status(201).set('Cache-Control', 'no-store').json({ client_id: c, client_id_issued_at: Math.floor(Date.now() / 1000), client_name: nombre, redirect_uris: uris, grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' });
@@ -99,7 +108,7 @@ export function montarApi(app, { auth, fail, confirmPass, baseUrl, ipDe, puerto 
   setInterval(() => { for (const [k, v] of codigos) if (v.fin < Date.now()) codigos.delete(k); }, 60e3).unref();
   app.post('/api/oauth/peticion', auth, (req, res) => {
     const { c, vuelta } = peticion(req, req.body), pide = permisosDe(req.body.scope, req.user);
-    res.json({ nombre: c.nombre, destino: new URL(vuelta).host, email: req.user.email, permisos: Object.entries(PERMISOS).filter(([k]) => req.user.rol === 'admin' || !DE_ADMIN.includes(k)).map(([k, [n, d]]) => ({ k, n, d, pide: pide.includes(k) })) });
+    res.json({ pide: pide.length > 0, nombre: c.nombre, destino: new URL(vuelta).host, email: req.user.email, permisos: Object.entries(PERMISOS).filter(([k]) => req.user.rol === 'admin' || !DE_ADMIN.includes(k)).map(([k, [n, d]]) => ({ k, n, d, pide: pide.includes(k) })) });
   });
   const vuelve = (vuelta, x, base) => { const u = new URL(vuelta); for (const [k, v] of Object.entries({ ...x, iss: base })) if (v) u.searchParams.set(k, v); return u.href; };
   app.post('/api/oauth/aceptar', auth, async (req, res) => {
@@ -108,26 +117,37 @@ export function montarApi(app, { auth, fail, confirmPass, baseUrl, ipDe, puerto 
     const permisos = permisosDe(req.body.permisos, req.user); if (!permisos.length) fail(400, 'Marca al menos un permiso');
     await confirmPass(req);
     const code = randomBytes(32).toString('base64url');
-    codigos.set(sha(code), { user: req.user.id, cliente: c.id, nombre: c.nombre, vuelta, reto: req.body.code_challenge, permisos, fin: Date.now() + 5 * 60e3 });
+    codigos.set(sha(code), { user: req.user.id, pass: sha(get('SELECT pass FROM users WHERE id=?', req.user.id).pass), cliente: c.id, nombre: c.nombre, vuelta, reto: req.body.code_challenge, permisos, fin: Date.now() + 5 * 60e3 });
     if (req.user.rol === 'admin') run('INSERT INTO registro (created, quien, accion, detalle) VALUES (?,?,?,?)', Date.now(), req.user.email, 'Agente conectado', `${c.nombre}: ${permisos.join(', ')}`);
     res.json({ url: vuelve(vuelta, { code, state }, baseUrl(req)) });
   });
   app.post('/oauth/token', abierto, express.urlencoded({ extended: false, limit: '20kb' }), express.json({ limit: '20kb' }), (req, res) => {
     const b = req.body || {}, acceso = nuevo(), refresco = `hpr_${randomBytes(32).toString('base64url')}`, ahora = Date.now();
-    if (!fallidas(`t|${ipDe(req)}`)) return malo(res, 'slow_down', 'Demasiados intentos', 429);
+    // Solo cuentan los intentos fallidos: detrás de una misma dirección puede haber muchos clientes de un agente.
+    const quien = `t|${ipDe(req)}`, noVale = (t) => { fallidas(quien); return malo(res, 'invalid_grant', t); };
+    if (fallidas.lleno(quien)) return malo(res, 'slow_down', 'Demasiados intentos', 429);
     let permisos;
     if (b.grant_type === 'authorization_code') {
       const k = sha(String(b.code || '')), c = codigos.get(k); codigos.delete(k); // vale una vez, salga bien o mal
       const reto = createHash('sha256').update(String(b.code_verifier || '')).digest('base64url');
-      if (!c || c.fin < ahora || c.cliente !== b.client_id || (b.redirect_uri && b.redirect_uri !== c.vuelta) || !timingSafeEqual(Buffer.from(reto), Buffer.from(c.reto))) return malo(res, 'invalid_grant', 'Ese código no vale o ha caducado');
+      if (!c || c.fin < ahora || c.cliente !== b.client_id || (b.redirect_uri && b.redirect_uri !== c.vuelta) || !timingSafeEqual(Buffer.from(reto), Buffer.from(c.reto))) return noVale('Ese código no vale o ha caducado');
+      // Si entre medias se cambió la contraseña, se borró la cuenta o se suspendió, ese permiso ya no cuenta.
+      const u = get('SELECT * FROM users WHERE id=? AND suspendido IS NULL', c.user); if (!u || sha(u.pass) !== c.pass) return noVale('Ese permiso ya no vale. Vuelve a conectar el programa');
       permisos = c.permisos.join(' ');
       run('INSERT INTO claves (id, user_id, nombre, hash, pista, permisos, cliente, created, caduca, refresco, caduca_refresco) VALUES (?,?,?,?,?,?,?,?,?,?,?)', id(), c.user, c.nombre, sha(acceso), acceso.slice(-4), permisos, c.cliente, ahora, ahora + ACCESO, sha(refresco), ahora + REFRESCO);
     } else if (b.grant_type === 'refresh_token') {
+      // Una llave de renovación gastada que vuelve pasado un rato la tiene alguien más: se corta la conexión entera.
+      const gastada = get('SELECT * FROM claves WHERE previo=? AND cliente=?', sha(String(b.refresh_token || '')), String(b.client_id || ''));
+      if (gastada) {
+        if (gastada.renovada < ahora - 30e3) { run('DELETE FROM claves WHERE id=?', gastada.id); run('INSERT INTO registro (created, quien, accion, detalle) VALUES (?,?,?,?)', ahora, 'Sistema', 'Conexión cortada', `${gastada.nombre}: se ha usado una llave de renovación ya gastada`); }
+        return noVale('Hay que volver a conectar el programa');
+      }
       const c = get('SELECT * FROM claves WHERE refresco=? AND cliente=? AND caduca_refresco>?', sha(String(b.refresh_token || '')), String(b.client_id || ''), ahora);
-      if (!c) return malo(res, 'invalid_grant', 'Hay que volver a conectar el programa');
+      if (!c) return noVale('Hay que volver a conectar el programa');
       permisos = c.permisos;
-      run('UPDATE claves SET hash=?, pista=?, caduca=?, refresco=?, caduca_refresco=? WHERE id=?', sha(acceso), acceso.slice(-4), ahora + ACCESO, sha(refresco), ahora + REFRESCO, c.id);
+      run('UPDATE claves SET hash=?, pista=?, caduca=?, refresco=?, caduca_refresco=?, previo=?, renovada=? WHERE id=?', sha(acceso), acceso.slice(-4), ahora + ACCESO, sha(refresco), ahora + REFRESCO, c.refresco, ahora, c.id);
     } else return malo(res, 'unsupported_grant_type', 'Tipo de petición desconocido');
+    run('UPDATE oauth_clientes SET usado=? WHERE id=?', ahora, String(b.client_id));
     res.set('Cache-Control', 'no-store').json({ access_token: acceso, token_type: 'Bearer', expires_in: ACCESO / 1000, refresh_token: refresco, scope: permisos });
   });
   app.post('/oauth/revocar', abierto, express.urlencoded({ extended: false, limit: '20kb' }), (req, res) => { const k = sha(String(req.body?.token || '')); run('DELETE FROM claves WHERE cliente IS NOT NULL AND (hash=? OR refresco=?)', k, k); res.end(); });

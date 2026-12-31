@@ -1,7 +1,7 @@
 import { MARCA, musicaDe, REACCIONES, TIPOS } from './catalogo.js';
 import { app, connect, failPage, h, keepAwake, lastPath, plural, show, vestir } from './comun.js';
 import { ajusta, escena, gente, muro } from './escena.js';
-import { anuncia, cabeza, despide, INVITA, resultado } from './locutor.js';
+import { anuncia, cabeza, despide, INVITA, resultado, reto, turno } from './locutor.js';
 import { crearSonido } from './sonido.js';
 
 const code = lastPath().toUpperCase(), quieto = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -20,7 +20,7 @@ document.body.append(full);
 let invitaciones = 0;
 setInterval(() => { if (antes.phase === 'lobby') sonido.di(INVITA[invitaciones++ % INVITA.length]); }, 90000);
 // En el bingo la música la pone el local; con alguien respondiendo, silencio para que se le oiga.
-const escenaDe = (s) => (s.phase === 'end' ? 'final' : s.phase === 'lobby' ? 'espera' : s.item?.type === 'bingo' || (s.phase === 'open' && s.buzz?.length) ? null : s.overlay || s.phase === 'reveal' || s.item?.type === 'slide' ? 'pausa' : 'duda');
+const escenaDe = (s) => (s.phase === 'end' ? 'final' : s.phase === 'lobby' ? 'espera' : s.item?.type === 'bingo' || (s.phase === 'open' && s.buzz?.length) ? null : s.overlay || s.phase === 'reveal' || (s.reto && s.reto.estado !== 'corre') || s.item?.type === 'slide' ? 'pausa' : 'duda');
 
 // ---------- confeti y reacciones ----------
 const capa = h('div', { class: 'capa', 'aria-hidden': 'true' });
@@ -67,7 +67,7 @@ function draw(s) {
     if (ids !== vivo.people.dataset.ids) { const g = gente(s.people); [...g.children].forEach((el, i) => el.classList.toggle('nuevo', i < s.count - viejos)); vivo.people.replaceChildren(...g.children); vivo.people.dataset.ids = ids; vivo.people.dataset.n = s.count; if (s.count > viejos) tone(880, 0, .08, .06); }
   }
   // Se redibuja solo al cambiar de momento; lo demás se actualiza en su sitio para no repetir animaciones.
-  const k = JSON.stringify([s.phase, s.item?.id, s.overlay, s.drawn, s.shown, s.line, s.bingo, s.wall, s.ranking, s.texts, s.cloud, s.title, s.look, s.buzz, s.phase === 'reveal' && s.near]);
+  const k = JSON.stringify([s.phase, s.item?.id, s.overlay, s.drawn, s.shown, s.line, s.bingo, s.wall, s.ranking, s.texts, s.cloud, s.title, s.look, s.buzz, s.reto, s.tarjeta, s.phase === 'reveal' && s.near]);
   if (k === key) return;
   key = k;
   clearInterval(wallTimer);
@@ -86,13 +86,17 @@ function draw(s) {
   }, 7000);
   if (antes.phase !== s.phase || antes.item !== s.item?.id) {
     if (s.phase === 'ready') { chime(392, 523); sonido.di(anuncia(s)); }
-    if (s.phase === 'open' && antes.phase) { tone(784, 0, .25); if (s.item.type === 'slide') sonido.di(s.item.text); }
-    if (s.phase === 'reveal') { chime(523, 659, 784); sonido.di(resultado(s)); if (s.bingo || s.winner) confeti(70); }
+    if (s.phase === 'open' && antes.phase) { tone(784, 0, .25); if (s.item.type === 'slide') sonido.di(s.item.text); if (s.reto) sonido.di(reto(s)); }
+    if (s.phase === 'reveal') { chime(523, 659, 784); sonido.di(resultado(s)); if (s.bingo || s.winner || (s.reto && s.reto.puntos.some(Boolean))) confeti(70); }
     if (s.phase === 'end') { sonido.redoble(); setTimeout(() => { chime(523, 659, 784, 1047); confeti(160); }, 1200); setTimeout(() => sonido.di(despide(s)), 1500); }
     if (s.phase === 'lobby') sonido.calla();
   } else if (s.phase === 'reveal' && s.bingo && s.bingo !== antes.bingo) sonido.di(resultado(s)); // lo han cantado dos a la vez
+  else if (s.phase === 'open' && s.reto && antes.reto && antes.reto.estado !== s.reto.estado) {
+    if (s.reto.estado === 'fin') { tone(196, 0, .6, .2, 'square'); tone(147, .05, .7, .2, 'square'); } else if (s.reto.estado === 'corre') chime(523, 784);
+    sonido.di(turno(s));
+  } else if (s.phase === 'open' && s.reto?.estado === 'corre' && s.reto.hechas > (antes.reto?.hechas ?? 0)) chime(784, 1047);
   else if (antes.drawn !== s.drawn) tone(660);
   else if (s.phase === 'open' && s.buzz?.length && s.buzz[0].name !== antes.buzz) sonido.di(`Responde ${s.buzz[0].name}.`);
   if (s.overlay === 'ranking' && antes.overlay !== 'ranking' && s.phase !== 'end') sonido.di(cabeza(s));
-  antes = { phase: s.phase, item: s.item?.id, drawn: s.drawn, bingo: s.bingo, buzz: s.buzz?.[0]?.name, overlay: s.overlay };
+  antes = { phase: s.phase, item: s.item?.id, drawn: s.drawn, bingo: s.bingo, buzz: s.buzz?.[0]?.name, overlay: s.overlay, reto: s.reto };
 }

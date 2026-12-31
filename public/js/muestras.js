@@ -43,6 +43,7 @@ export function muestra(nombre, kind = 'bar') {
     case 'numero': return s({ phase: 'reveal', item: item('numero', '¿En qué año cayó el Muro de Berlín?'), answer: 1989, near: [[1989, 1000], [1990, 800], [1987, 600], [1985, 400]].map(([value, points], i) => ({ ...gente[i + 2], value, points })) });
     case 'nube': { const n = NUBE[kind] || NUBE.resto; return s({ phase: 'reveal', item: item('nube', n[0]), cloud: cloud(n) }); }
     case 'respuestas': case 'text': { const [text, l] = LIBRE[kind] || LIBRE.resto; return s({ phase: 'reveal', item: item('text', text), texts: l.map((x, i) => ({ text: x, name: G[i][0] })) }); }
+    case 'reto': return s({ phase: 'open', item: item('reto', 'Mímica de películas', { time: 60 }), frozen: 38, reto: { rules: '', valor: 200, equipos: kind === 'empresa' ? ['Ventas', 'Soporte', 'Almacén'] : ['La barra', 'Las primas', 'Mesa 7'], puntos: [4, 3, 2], turno: 1, estado: 'corre', hechas: 3 } });
     case 'slide': return s({ phase: 'open', index: 0, item: item('slide', 'Diez minutos de descanso. ¡La barra está abierta!') });
     default: return s({ phase: 'lobby' });
   }

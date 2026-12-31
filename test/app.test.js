@@ -426,3 +426,38 @@ test('el álbum tiene un tope por persona, y se limpia de una vez', async () => 
   assert.equal(n.contribs.length, 0); assert.notEqual(n.contribToken, ev.contribToken);
   assert.equal((await manda('')).status, 404);
 });
+
+test('reto por equipos: turnos, tarjetas solo en el mando, puntos por equipo y un reinicio a medias', async () => {
+  const ev = await newEvent('cumple', [{ type: 'reto', text: 'Mímica', rules: 'Sin hablar', script: 'Trae sillas', cards: ['Titanic', 'Rocky', 'Shrek'], points: 200, time: 60 }, { type: 'poll', text: '¿Sí?', options: ['a', 'b'] }], ['Azul', 'Rojo', 'Vacío']);
+  const host = await socket({ role: 'host', id: ev.id }), tele = await socket({ role: 'screen', code: ev.code }), a = await player(ev, 'Ana', 'Azul'), b = await player(ev, 'Berto', 'Rojo');
+  await until(() => host.s?.count === 2 && tele.s, 'dentro');
+  host.cmd('start'); await until(() => host.s.reto?.estado === 'antes', 'reto');
+  assert.deepEqual(host.s.reto.equipos, ['Azul', 'Rojo']); assert.equal(host.s.script, 'Trae sillas');
+  host.cmd('next'); host.cmd('punto'); host.cmd('crono'); await until(() => host.s.reto.estado === 'corre', 'tiempo');
+  assert.equal(host.s.phase, 'open'); assert.ok(host.s.deadline); assert.ok(host.s.tarjeta);
+  await until(() => tele.s.reto.estado === 'corre' && a.s.reto.estado === 'corre', 'todos');
+  assert.ok(!JSON.stringify([tele.s, a.s]).includes(host.s.tarjeta)); assert.ok(!JSON.stringify([tele.s, a.s]).includes('Trae sillas'));
+  const antes = host.s.tarjeta; host.cmd('punto'); await until(() => host.s.reto.puntos[0] === 1, 'acierto'); assert.notEqual(host.s.tarjeta, antes);
+  // El tiempo sigue corriendo en el servidor aunque la sala se descargue: al volver se acaba solo.
+  live.getRoom(ev.id).state.deadline = Date.now() + 300; live.getRoom(ev.id).save(); live.getRoom(ev.id).destroy();
+  await until(() => live.getRoom(ev.id).state.reto.estado === 'fin', 'fin del turno');
+  const sala = live.getRoom(ev.id), manda = (x, o) => sala.command({ a: x, seq: sala.state.seq, ...o });
+  manda('punto'); assert.equal(sala.state.reto.puntos[0], 1);
+  manda('turno'); assert.equal(sala.state.reto.turno, 1); manda('marca', { id: 'Rojo', v: 1 }); manda('marca', { id: 'Rojo', v: 1 }); manda('marca', { id: 'Azul', v: -1 }); manda('marca', { id: 'Azul', v: -1 }); manda('marca', { id: 'Otro', v: 1 }); manda('marca', { id: 'Rojo', v: 50 });
+  assert.deepEqual(sala.state.reto.puntos, [0, 2]);
+  manda('reveal'); assert.equal(sala.state.phase, 'reveal'); assert.deepEqual(sala.ranking().map((p) => [p.name, p.score]), [['Berto', 400], ['Ana', 0]]);
+  for (const x of [host, tele, a, b]) x.ws.close();
+});
+
+test('peticiones a los invitados: salen en el enlace, se contestan y guardan su pregunta', async () => {
+  const ev = await newEvent('boda'), pone = (peticiones) => call('PUT', `/api/eventos/${ev.id}`, { title: ev.title, config: { ...ev.config, peticiones }, items: [] });
+  await pone([{ tipo: 'foto', text: 'Una foto de pequeño' }, { id: 'abc', tipo: 'texto', text: '¿Cómo os conocisteis?' }, { id: 'abc', tipo: 'raro', text: '' }, ...Array(20).fill({ text: 'x' })]);
+  const n = (await call('GET', `/api/eventos/${ev.id}`)).body.config.peticiones;
+  assert.equal(n.length, 10); assert.equal(new Set(n.map((p) => p.id)).size, 10);
+  const pub = (await call('GET', `/api/aportar/${ev.contribToken}`)).body.peticiones, manda = (b) => call('POST', `/api/aportar/${ev.contribToken}`, { author: 'Eva', ...b });
+  assert.equal(pub.length, 9); assert.deepEqual(pub[1], { id: 'abc', tipo: 'texto', text: '¿Cómo os conocisteis?' });
+  assert.equal((await manda({ peticion: 'abc' })).status, 400); assert.equal((await manda({ peticion: 'nada', text: 'x' })).status, 409); assert.equal((await manda({ peticion: pub[0].id, text: 'sin foto' })).status, 400);
+  assert.equal((await manda({ peticion: 'abc', text: 'En el tren' })).status, 200); assert.equal((await manda({ peticion: pub[0].id, photo: PNG })).status, 200);
+  const c = (await call('GET', `/api/eventos/${ev.id}`)).body.contribs;
+  assert.deepEqual(c.map((x) => [x.kind, x.peticion.text, x.status]).sort(), [['anecdote', '¿Cómo os conocisteis?', 'pending'], ['photo', 'Una foto de pequeño', 'pending']]);
+});

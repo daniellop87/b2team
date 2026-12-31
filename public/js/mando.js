@@ -18,7 +18,7 @@ const b = (label, a, extra, cls = '') => h('button', { class: `btn ${cls}`, oncl
 const sure = (label, a, title, text, ok, cls = '') => h('button', { class: `btn ${cls}`, onclick: async () => { if (await confirmar(title, text, ok)) cmd(a)(); } }, label);
 const MAIN = 'fuerte grande';
 const auto = h('input', { type: 'checkbox', role: 'switch', onchange: () => cmd('auto', { v: auto.checked })() });
-const autoBox = h('label', { class: 'auto' }, h('span', {}, h('strong', {}, 'Modo automático'), h('small', {}, 'Las pruebas pasan solas. El bingo y el pulsador te esperan.')), auto);
+const autoBox = h('label', { class: 'auto' }, h('span', {}, h('strong', {}, 'Modo automático'), h('small', {}, 'Las pruebas pasan solas. El bingo, el pulsador y los retos te esperan.')), auto);
 
 const interruptor = (k) => h('input', { type: 'checkbox', role: 'switch', onchange: (e) => cmd('sound', { v: { [k]: e.target.checked } })() });
 const musica = interruptor('music'), voz = interruptor('voice'), volumen = h('input', { type: 'range', min: 0, max: 10, step: 1, 'aria-label': 'Volumen', onchange: () => cmd('sound', { v: { volume: Number(volumen.value) } })() });
@@ -49,10 +49,19 @@ function controls() {
     main = s.drawn < s.songTotal ? b(s.drawn ? 'Siguiente canción' : 'Primera canción', 'draw', {}, MAIN) : b('Cerrar el bingo', 'reveal', {}, MAIN);
     if (s.drawn && !s.shown) side.push(b('Enseñar el título', 'song'));
     side.push(sure('Cerrar sin bingo', 'reveal', '¿Cerrar el bingo?', 'Todavía no lo ha cantado nadie.', 'Cerrar'));
+  } else if (s.reto) {
+    const r = s.reto, n = r.equipos.length, otro = r.equipos[(r.turno + 1) % n], fin = b('Ver el resultado', 'reveal', {}, r.estado === 'fin' && (r.together || r.turno === n - 1) ? MAIN : '');
+    if (r.estado === 'antes') { main = b(r.together || !r.equipos[0] ? 'Empezar el tiempo' : `Tiempo para ${r.equipos[r.turno]}`, 'crono', {}, MAIN); side.push(fin); }
+    else if (r.estado === 'corre') {
+      main = r.together ? b('Parar el tiempo', 'para', {}, MAIN) : h('div', { class: 'juicio' }, b('Pasar', 'pasa', {}, 'grande no'), b('¡Conseguido!', 'punto', {}, MAIN));
+      if (!r.together) side.push(b('Parar el tiempo', 'para'));
+    } else if (r.together) { main = fin; side.push(b('Otra ronda', 'crono')); }
+    else if (r.turno < n - 1) { main = b(`Turno de ${otro}`, 'turno', {}, MAIN); side.push(fin); }
+    else { main = fin; side.push(b('Otra vuelta', 'turno')); }
   } else if (it.type === 'pulsador') main = s.buzz.length ? h('div', { class: 'juicio' }, b('No vale', 'wrong', {}, 'grande no'), b('¡Correcto!', 'right', {}, MAIN)) : b('Enseñar la respuesta', 'reveal', {}, MAIN);
   else if (it.type === 'slide') main = b(next, 'next', {}, MAIN);
   else main = b('Cerrar respuestas', 'reveal', {}, MAIN);
-  const libre = s.phase === 'reveal' || (s.phase === 'open' && !s.deadline && it.type !== 'pulsador');
+  const libre = s.phase === 'reveal' || (s.phase === 'open' && !s.deadline && !['pulsador', 'reto'].includes(it.type));
   if (libre) side.push(b(s.overlay === 'ranking' ? 'Quitar clasificación' : 'Clasificación', 'overlay', { v: 'ranking' }));
   if (s.wallCount && (libre || s.phase === 'end')) side.push(b(s.overlay === 'wall' ? 'Quitar fotos' : 'Fotos', 'overlay', { v: 'wall' }));
   if (s.phase === 'end') side.push(h('a', { class: 'btn', href: `/api/eventos/${id}/resultados.csv` }, 'Descargar resultados'));
@@ -72,6 +81,15 @@ function detail() {
     const now = s.songs.at(-1);
     return [now ? h('div', { class: 'respuesta cancion' }, h('span', {}, `Canción ${s.drawn} de ${s.songTotal}. Ponla ahora:`), h('strong', {}, now), h('a', { class: 'btn chico', target: '_blank', rel: 'noreferrer', href: `https://www.youtube.com/results?search_query=${encodeURIComponent(now)}` }, 'Buscar en YouTube')) : h('p', {}, 'Saca la primera canción cuando la sala esté lista. Solo tú ves el título.'),
       h('p', {}, `Línea: ${s.line || 'nadie todavía'}. Bingo: ${s.bingo || 'nadie todavía'}.`)];
+  }
+  if (s.reto) {
+    const r = s.reto, corre = r.estado === 'corre';
+    return [h('h2', {}, it.text), corre && s.tarjeta && h('div', { class: 'carta' }, h('span', {}, 'La tarjeta'), h('strong', {}, s.tarjeta)),
+      s.phase === 'open' && r.estado === 'antes' && r.rules && respuesta('Léelo en voz alta', r.rules), s.phase === 'open' && r.estado === 'antes' && s.script && h('p', { class: 'ojo' }, s.script),
+      s.phase === 'open' && h('p', {}, corre ? (r.together ? 'Cuando pares, suma el punto a quien gane.' : 'Toca «¡Conseguido!» por cada acierto. «Pasar» cambia de tarjeta.') : r.estado === 'fin' ? 'Si te has equivocado, corrige los aciertos aquí debajo.' : ''),
+      r.equipos[0] ? h('ul', { class: 'cuenta' }, r.equipos.map((e, i) => h('li', { class: !r.together && i === r.turno && s.phase === 'open' ? 'ahora' : '' }, h('span', {}, e),
+        s.phase === 'open' && h('button', { class: 'btn chico', 'aria-label': `Quitar un acierto a ${e}`, onclick: cmd('marca', { id: e, v: -1 }) }, '−'), h('b', {}, r.puntos[i]), s.phase === 'open' && h('button', { class: 'btn chico', 'aria-label': `Sumar un acierto a ${e}`, onclick: cmd('marca', { id: e, v: 1 }) }, '+'))))
+        : h('p', { class: 'ojo' }, 'No hay equipos: se juega igual, pero no se reparten puntos. Los equipos se ponen en Ajustes.')];
   }
   return [h('h2', {}, it.text),
     s.phase !== 'ready' && ['quiz', 'poll'].includes(it.type) && h('ul', { class: 'opts' }, it.options.map((o, i) => h('li', {}, h('b', { class: `r${i}` }, LETTERS[i]), h('span', {}, o), s.correct === i && h('em', {}, 'Correcta'), s.counts && h('strong', {}, s.counts[i])))),

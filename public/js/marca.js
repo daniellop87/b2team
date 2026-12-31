@@ -62,6 +62,7 @@ const I = {
   poll: '<path d="M5 21V11M12 21V4M19 21v-7"/>',
   nube: '<path d="M7 19a4.500 4.500 0 0 1-.5-9A6 6 0 0 1 18 9.500 4.800 4.800 0 0 1 17.500 19Z"/>',
   text: '<path d="M4 4h16v12H11l-5 4v-4H4ZM8 8.500h8M8 12h5"/>',
+  reto: '<path d="M7 4h10v5a5 5 0 0 1-10 0ZM7 5H3v2a4 4 0 0 0 4 4M17 5h4v2a4 4 0 0 1-4 4M12 14v4M8 21h8M9 21c0-2 1-3 3-3s3 1 3 3"/>',
   slide: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M4 18l5-4 3 2 4-5 5 5"/>',
 };
 export const icono = (t, cls = '') => svg('0 0 24 24', I[t] || I.quiz, `icono ${cls}`, 'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"');

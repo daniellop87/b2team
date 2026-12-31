@@ -40,11 +40,16 @@ Para abrirlo al público y cobrar, sigue [PUBLICAR.md](PUBLICAR.md).
 - **Pon orden**: colocar de tres a cinco cosas; se puntúa cada una bien colocada.
 - **Bingo musical**: un cartón de 3 × 4 por móvil. La primera línea vale 500 puntos y el bingo 2000. La música la pone el local; la aplicación no reproduce canciones.
 - **Votación**, **nube de palabras** y **respuesta libre**: sin puntos.
+- **Reto por equipos**: juegos de pie (mímica, relevos, dibujar). La pantalla lleva reglas, turno, tiempo y marcador; el mando enseña las tarjetas y da los puntos. Cada acierto suma a todas las personas del equipo. Hay siete ya escritos en la biblioteca.
 - **Foto o mensaje**: una diapositiva.
 
 Las cuatro primeras pueden valer doble. Hay una biblioteca de preguntas ya escritas (`PACKS` en `server/templates.js`).
 
 Con equipos, la puntuación es la media de sus miembros.
+
+## Peticiones a los invitados
+
+En la pestaña «Invitados» se escriben hasta diez peticiones, como «una foto tuya de pequeño». Salen de una en una en `/aportar/…`, sin crear cuenta. Lo que contestan se convierte en preguntas de «¿quién ha sido?» con otros invitados como respuestas falsas.
 
 ## Estilos por evento
 

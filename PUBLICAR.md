@@ -137,7 +137,7 @@ journalctl -u haz-pina-actualizar -n 50
 
 1. En Claude, abre los ajustes, entra en «Conectores», añade uno personalizado y pega `https://TU-DOMINIO/mcp`.
 2. Entra con tu cuenta de administración y marca qué puede hacer. Empieza por «Ver toda la plataforma» y añade lo demás cuando lo necesites.
-3. «Acciones delicadas» permite borrar, enviar campañas, contestar correos y cancelar suscripciones. Márcalo solo si vas a revisar cada acción antes de aceptarla: los mensajes y nombres los escribe gente de fuera y podrían intentar engañar al agente.
+3. «Acciones delicadas» permite borrar, enviar campañas, contestar correos, abrir el portal de pagos y cancelar suscripciones. Márcalo solo si vas a revisar cada acción antes de aceptarla: los mensajes y nombres los escribe gente de fuera y podrían intentar engañar al agente.
 
 Lo que cambie en la plataforma queda en «Sistema», en «Quién ha hecho qué», con el nombre de la conexión. Se quita desde `/conexiones`. Cambiar la contraseña quita todas las claves y agentes.
 

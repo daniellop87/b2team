@@ -123,6 +123,11 @@ const MIGRATIONS = [
      permisos TEXT NOT NULL, cliente TEXT, created INTEGER NOT NULL, usada INTEGER, caduca INTEGER, refresco TEXT UNIQUE, caduca_refresco INTEGER);
    CREATE INDEX claves_user ON claves(user_id);
    CREATE TABLE oauth_clientes (id TEXT PRIMARY KEY, nombre TEXT NOT NULL, vuelta TEXT NOT NULL, created INTEGER NOT NULL);`,
+  // Para reconocer una llave de renovación ya gastada, y no olvidar los programas que alguien ha usado.
+  `ALTER TABLE claves ADD COLUMN previo TEXT;
+   ALTER TABLE claves ADD COLUMN renovada INTEGER;
+   ALTER TABLE oauth_clientes ADD COLUMN usado INTEGER;
+   CREATE INDEX claves_previo ON claves(previo);`,
 ];
 db.exec('CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)');
 for (let v = db.prepare('SELECT MAX(version) v FROM schema_version').get().v ?? 0; v < MIGRATIONS.length; v++) {

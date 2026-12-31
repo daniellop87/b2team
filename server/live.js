@@ -114,6 +114,7 @@ class Room {
     clearTimeout(this.timer);
     const s = this.state, auto = this.ev.config.auto, after = (ms, fn) => { this.timer = setTimeout(seguro(() => { if (!this.dead) fn(); }), Math.max(0, ms)); };
     if (s.phase === 'ready') after(s.deadline - Date.now(), () => this.openItem());
+    else if (s.phase === 'open' && s.reto) { if (s.reto.estado === 'corre') after(s.deadline - Date.now(), () => this.finTurno()); }
     else if (s.phase === 'open' && s.deadline) after(s.deadline - Date.now() + 250, () => {
       // Una respuesta dada a tiempo puede venir todavía de camino desde un móvil con mala red.
       const falta = Math.max(250, ...[...this.sockets].filter((x) => x.playerId && !this.answers.has(x.playerId)).map(margenRespuesta)) - 250;
@@ -157,11 +158,11 @@ class Room {
   command(m) {
     const s = this.state;
     // Un doble toque en "Siguiente" llega con la secuencia antigua y se ignora.
-    if (['start', 'next', 'go', 'reveal', 'draw', 'song', 'right', 'wrong'].includes(m.a) && m.seq !== s.seq) return;
-    const bingo = this.item?.type === 'bingo' && s.phase === 'open', buzzed = this.item?.type === 'pulsador' && s.phase === 'open' && s.buzz.length;
+    if (['start', 'next', 'go', 'reveal', 'draw', 'song', 'right', 'wrong', 'crono', 'punto', 'pasa', 'para', 'turno'].includes(m.a) && m.seq !== s.seq) return;
+    const bingo = this.item?.type === 'bingo' && s.phase === 'open', buzzed = this.item?.type === 'pulsador' && s.phase === 'open' && s.buzz.length, r = s.phase === 'open' && s.reto;
     switch (m.a) {
       case 'start': if (s.phase === 'lobby') this.advance(); break;
-      case 'next': if (s.phase === 'reveal' || (s.phase === 'open' && !s.deadline)) this.advance(); break;
+      case 'next': if (s.phase === 'reveal' || (s.phase === 'open' && !s.deadline && !r)) this.advance(); break;
       case 'go': { const it = this.playable.find((i) => i.id === m.id); if (it && s.phase !== 'end') this.begin(it); break; }
       case 'reveal': if (s.phase === 'open') this.reveal(); break;
       case 'overlay':
@@ -180,8 +181,25 @@ class Room {
       case 'song': if (bingo && s.drawn) { s.shown = true; s.overlay = null; s.seq++; this.save(); } break;
       case 'right': if (buzzed) { s.winner = s.buzz[0]; this.reveal(); } break;
       case 'wrong': if (buzzed) { const p = s.buzz.shift(); s.out.push(p); this.pulsos.delete(p); s.seq++; this.save(); } break;
+      // Reto presencial: quien presenta pone el tiempo en marcha, da los puntos y pasa el turno.
+      case 'crono':
+        if (!r || r.estado === 'corre' || (r.estado === 'fin' && !this.item.data.together)) break;
+        if (r.estado === 'fin') r.carta++;
+        r.estado = 'corre'; s.overlay = null; s.deadline = Date.now() + this.item.data.time * 1000; this.pasoReto(); break;
+      case 'punto': if (r && r.estado === 'corre' && !this.item.data.together) { this.marca(r.equipos[r.turno], 1); r.hechas++; r.carta++; this.pasoReto(); } break;
+      case 'pasa': if (r && r.estado === 'corre') { r.carta++; this.pasoReto(); } break;
+      case 'para': if (r && r.estado === 'corre') this.finTurno(); break;
+      case 'turno': if (r && r.estado === 'fin' && !this.item.data.together) { Object.assign(r, { turno: (r.turno + 1) % r.equipos.length, estado: 'antes', hechas: 0, carta: r.carta + 1 }); this.pasoReto(); } break;
+      case 'marca': if (r && r.equipos.includes(m.id) && [1, -1].includes(m.v)) { this.marca(m.id, m.v); this.save(); } break;
     }
     this.push();
+  }
+  marca(equipo, v) { const r = this.state.reto, i = r.equipos.indexOf(equipo); r.puntos[i] = Math.min(99, Math.max(0, r.puntos[i] + v)); }
+  pasoReto() { this.state.seq++; this.save(); this.arm(); this.push(); }
+  finTurno() {
+    const s = this.state;
+    if (this.dead || s.phase !== 'open' || s.reto?.estado !== 'corre') return;
+    s.reto.estado = 'fin'; s.deadline = null; this.pasoReto();
   }
   saveConfig(patch) {
     run('UPDATE events SET config=? WHERE id=?', JSON.stringify({ ...JSON.parse(get('SELECT config FROM events WHERE id=?', this.id).config), ...patch }), this.id);
@@ -214,6 +232,12 @@ class Room {
     if (it.type === 'orden') { do patch.perm = shuffled(it.data.options.length); while (patch.perm.every((v, i) => v === i)); }
     if (it.type === 'pulsador') Object.assign(patch, { buzz: [], out: [], winner: null });
     if (it.type === 'bingo') Object.assign(patch, { order: shuffled(it.data.songs.length), round: this.state.seq + 1, block: {}, drawn: 0, shown: false, line: null, bingo: null });
+    if (it.type === 'reto') {
+      // Solo tienen turno los equipos con alguien dentro. Sin equipos se juega igual, sin repartir puntos.
+      const hay = new Set([...this.players.values()].map((p) => p.team)), equipos = this.ev.config.teams.filter((t) => hay.has(t));
+      if (!equipos.length) equipos.push('');
+      return this.set({ ...patch, phase: 'open', deadline: null, reto: { equipos, puntos: equipos.map(() => 0), turno: 0, estado: 'antes', hechas: 0, carta: 0, orden: shuffled(it.data.cards.length) } });
+    }
     if (it.type === 'slide' || !INTRO_MS) return this.set({ ...patch, phase: 'open', deadline: it.data.time ? Date.now() + it.data.time * 1000 : null });
     // Si hay presentador, la cuenta atrás espera a que termine de leer la pregunta.
     const lee = this.speaks();
@@ -244,6 +268,7 @@ class Room {
       if (it.type === 'numero') { const ids = [...this.answers.keys()], pts = nearPoints(ids.map((i) => this.answers.get(i).value), d.answer); ids.forEach((pid, i) => pay(pid, pts[i] * x)); }
       if (it.type === 'orden') for (const [pid, a] of this.answers) pay(pid, orderPoints(a.value, s.perm) * x);
       if (it.type === 'pulsador' && s.winner) this.award(s.winner, BUZZ_POINTS * x);
+      if (s.reto) for (const p of this.players.values()) { const n = s.reto.puntos[s.reto.equipos.indexOf(p.team)]; if (n) this.award(p.id, n * d.points); }
       this.state = { ...s, phase: 'reveal', deadline: null, overlay: null, seq: s.seq + 1 };
       this.save();
     });
@@ -394,6 +419,8 @@ class Room {
     const base = { phase: s.phase, overlay: s.overlay, seq: s.seq, title: this.ev.title, kind: this.ev.kind, code: this.ev.code, look: c.look, vuelta: s.vuelta,
       index: it ? this.playable.indexOf(it) + 1 : 0, total: this.playable.length, deadline: s.deadline, intro: s.intro || INTRO_MS, item, teams: c.teams };
     if (it?.type === 'bingo') Object.assign(base, { round: s.round, drawn: s.drawn, songTotal: d.songs.length, line: s.line, bingo: s.bingo });
+    const r = s.reto, tarjeta = r && d.cards.length && r.estado === 'corre' ? d.cards[r.orden[r.carta % d.cards.length]] : undefined;
+    if (r) base.reto = { rules: d.rules, together: d.together, valor: d.points, equipos: r.equipos, puntos: r.puntos, turno: r.turno, estado: r.estado, hechas: r.hechas };
     const who = (pid) => { const p = this.players.get(pid); return p && { name: p.name, team: p.team, avatar: p.avatar }; };
     if (it?.type === 'pulsador') Object.assign(base, { buzz: s.buzz.slice(0, 5).map(who).filter(Boolean), winner: who(s.winner) || null });
     const rank = this.ranking(), result = {}, visible = [...this.answers].filter(([pid]) => !s.hidden?.includes(pid));
@@ -410,7 +437,7 @@ class Room {
     const showRank = s.phase === 'end' || s.overlay === 'ranking';
     const shared = { ...base, ...result, count: this.players.size, answered: this.answers.size };
 
-    const screen = () => ({ ...shared, sound: c.sound,
+    const screen = () => ({ ...shared, sound: c.sound, tarjeta: d?.visible ? tarjeta : undefined,
       people: s.phase === 'lobby' ? [...this.players.values()].slice(-48).reverse().map((p) => ({ name: p.name, avatar: p.avatar })) : undefined,
       wall: s.phase === 'lobby' || s.overlay === 'wall' ? this.wall : undefined,
       texts: done && it.type === 'text' ? texts.map(({ name, text }) => ({ name, text })) : undefined,
@@ -421,7 +448,7 @@ class Room {
     const host = () => {
       const on = this.connected(), next = this.nextItem();
       const teles = [...this.sockets].filter((x) => x.role === 'screen');
-      return { ...shared, auto: c.auto, sound: c.sound, tele: { n: teles.length, on: teles.some((x) => x.sound?.on), voice: teles.some((x) => x.sound?.voice) }, texts, songs, shown: s.shown, wallCount: this.wall.length,
+      return { ...shared, auto: c.auto, sound: c.sound, tele: { n: teles.length, on: teles.some((x) => x.sound?.on), voice: teles.some((x) => x.sound?.voice) }, texts, songs, tarjeta, script: d?.script, shown: s.shown, wallCount: this.wall.length,
         correct: it?.type === 'quiz' ? d.correct : undefined, answer: d?.answer, solution: it?.type === 'orden' ? d.options : undefined,
         next: next ? { type: next.type, text: next.data.text } : null, skipped: this.items.length - this.playable.length,
         list: this.playable.map((i) => ({ id: i.id, type: i.type, text: i.data.text })),
@@ -430,7 +457,7 @@ class Room {
     const places = new Map(rank.map((p) => [p.id, p.place]));
     const player = (pid) => {
       const p = this.players.get(pid), a = this.answers.get(pid);
-      return { ...base, ...result, near: undefined, contrib: this.ev.contrib_token,
+      return { ...base, ...result, near: undefined, contrib: this.ev.contrib_token, pide: c.peticiones.length > 0 || undefined,
         // Solo al enseñar resultados: si cambiara a media pregunta, el móvil se redibujaría y borraría lo escrito.
         count: done || s.phase === 'end' ? this.players.size : undefined,
         me: { name: p.name, team: p.team, avatar: p.avatar, score: p.score, place: done || s.phase === 'end' ? places.get(pid) : undefined, answer: a?.value, points: done ? a?.points : undefined,

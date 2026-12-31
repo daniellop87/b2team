@@ -12,6 +12,10 @@ export function anuncia(s) {
   const regla = { pulsador: 'Al pulsador.', numero: 'A ojo.', orden: 'Pon orden.', bingo: 'Marca las canciones que reconozcas.', nube: 'En una palabra.' }[it.type] || '';
   return [saludo, it.double && 'Esta vale doble.', it.type === 'bingo' ? `${it.text}.` : regla, it.type === 'bingo' ? regla : it.text].filter(Boolean).join(' ');
 }
+// Un reto presencial: las reglas al empezar, y de quién es el turno.
+export const reto = (s) => { const r = s.reto, e = r.equipos[r.turno]; return `${s.item.text}. ${r.rules} ${!r.together && e ? `Empieza ${e}.` : ''}`; };
+export const turno = (s) => { const r = s.reto; return r.estado === 'fin' ? '¡Tiempo!' : r.estado === 'antes' && r.equipos[r.turno] ? `Turno de ${r.equipos[r.turno]}.` : ''; };
+export const lideres = (r) => { const max = Math.max(...r.puntos); return max ? r.equipos.filter((e, i) => e && r.puntos[i] === max) : []; };
 export function resultado(s) {
   const it = s.item, n = s.index || 0;
   switch (it.type) {
@@ -24,6 +28,7 @@ export function resultado(s) {
     case 'pulsador': return s.winner ? `¡Correcto! Punto para ${s.winner.name}.` : `Nadie lo ha sabido. ${s.answer ? `Era: ${s.answer}.` : ''}`;
     case 'poll': { const max = Math.max(...s.counts); if (!max) return ''; const g = it.options.filter((_, i) => s.counts[i] === max); return g.length > 1 ? `Hay empate entre ${lista(g)}.` : `La sala ha elegido: ${g[0]}.`; }
     case 'nube': return s.cloud?.[0]?.n > 1 ? `La palabra más repetida: ${s.cloud[0].w}.` : '';
+    case 'reto': { const g = lideres(s.reto); return !g.length ? '' : g.length > 1 ? `Empate entre ${lista(g.slice(0, 4))}.` : `¡Gana ${g[0]}!`; }
     case 'bingo': return s.bingo ? `¡Bingo! ¡Bingo de ${s.bingo}!` : '';
     default: return '';
   }

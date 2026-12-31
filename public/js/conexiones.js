@@ -5,7 +5,7 @@ import { logo } from './marca.js';
 
 app.className = 'ancho';
 const dia = (t) => new Date(t).toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' }), P = { leer: true };
-const casillas = (l, marcada) => h('fieldset', { class: 'pila corta permisos' }, h('legend', {}, 'Qué puede hacer'), l.map((p) => h('label', { class: 'casilla' }, h('input', { type: 'checkbox', name: 'permisos', value: p.k, checked: marcada(p) }), h('span', {}, p.n, h('small', {}, p.d)))));
+const casillas = (l, marcada) => h('fieldset', { class: 'pila corta permisos' }, h('legend', {}, 'Qué puede hacer'), l.map((p) => h('label', { class: 'casilla' }, h('input', { type: 'checkbox', name: 'permisos', value: p.k, checked: marcada(p) }), h('span', {}, p.n, h('small', {}, p.d), p.pide && !marcada(p) && h('small', {}, h('strong', {}, 'Lo pide el programa. Márcalo solo si lo necesitas.'))))));
 const marcados = (f) => [...f.querySelectorAll('[name=permisos]:checked')].map((x) => x.value);
 const contra = () => h('label', { class: 'campo' }, 'Tu contraseña', h('small', {}, 'Para comprobar que eres tú'), h('input', { name: 'password', type: 'password', required: true, autocomplete: 'current-password' }));
 
@@ -20,7 +20,7 @@ if (location.pathname === '/autorizar') {
   if (r) {
     const ir = async (x) => { location.href = (await api('/api/oauth/aceptar', { ...q, ...x })).url; };
     const f = h('form', { class: 'pila', onsubmit: act(() => ir({ permisos: marcados(f), password: f.password.value })) }, h('p', {}, 'Podrá actuar en tu cuenta ', h('strong', {}, r.email), ' hasta que lo quites. Sigue solo si acabas de pedirlo tú.'), h('p', { class: 'nota' }, 'Al aceptar vuelves a ', h('strong', {}, r.destino), '. Si no reconoces esa dirección, cancela.'),
-      casillas(r.permisos, (p) => p.k === 'leer' || p.k === 'eventos'), contra(), h('button', { class: 'btn fuerte' }, 'Dar acceso'), h('button', { type: 'button', class: 'btn', onclick: act(() => ir({ no: true })) }, 'Cancelar'));
+      casillas(r.permisos, (p) => ['leer', 'eventos'].includes(p.k) && (p.pide || !r.pide)), contra(), h('button', { class: 'btn fuerte' }, 'Dar acceso'), h('button', { type: 'button', class: 'btn', onclick: act(() => ir({ no: true })) }, 'Cancelar'));
     marco(h('h1', {}, `¿Dejar entrar a «${r.nombre}»?`), f);
   }
 } else {

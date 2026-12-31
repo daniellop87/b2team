@@ -4,7 +4,7 @@ export const CASOS = {
     titulo: 'Quiz para bares: monta tu noche de concurso', desc: 'Organiza un quiz o un bingo musical en tu bar con la tele que ya tienes. La gente juega con su móvil, por mesas y sin instalar nada. Pruébalo gratis.',
     h1: 'Dales un motivo para venir el martes', sub: 'Un quiz por mesas o un bingo musical en la tele de tu bar. Se entra con un QR, se juega con el móvil y tú puedes seguir en la barra.',
     puntos: [
-      ['No necesitas a nadie que presente', 'Con el modo automático las preguntas pasan solas y la clasificación sale entre una y otra. Solo el pulsador y el bingo esperan a que tú sigas, y eso se hace desde tu móvil.', 'pregunta'],
+      ['No necesitas a nadie que presente', 'Con el modo automático las preguntas pasan solas y la clasificación sale entre una y otra. Solo el pulsador, el bingo y los retos esperan a que tú sigas, y eso se hace desde tu móvil.', 'pregunta'],
       ['Las mesas compiten entre sí', 'Pones los nombres de los equipos y cada persona elige el suyo al entrar. La puntuación es la media del equipo, así que una mesa de dos puede ganar a una de ocho.', 'ranking'],
       ['Bingo musical sin imprimir cartones', 'Cada móvil recibe un cartón distinto con las canciones que elijas. Tú las pones con tu equipo y Haz Piña comprueba quién canta línea y bingo.', 'bingo'],
       ['Con tu logotipo y tu color', 'La pantalla lleva el nombre del local, y hay un cartel con el QR listo para imprimir y dejar en las mesas.', 'lobby']],
@@ -13,7 +13,7 @@ export const CASOS = {
     titulo: 'Juego para bodas: concurso con los invitados', desc: 'Un concurso sobre la pareja para el banquete, con las fotos y anécdotas que mandan los invitados. Se juega con el móvil y sin instalar nada.',
     h1: 'El rato del banquete que todos van a recordar', sub: 'Un concurso sobre la pareja con fotos, anécdotas y preguntas de los propios invitados. Todos juegan a la vez desde su silla.',
     puntos: [
-      ['Los invitados te lo dan medio hecho', 'Mandas un enlace por WhatsApp semanas antes y te llegan fotos, anécdotas y preguntas. Tú decides cuáles salen: nada aparece en pantalla sin tu permiso.', 'respuestas'],
+      ['Los invitados te lo dan medio hecho', 'Mandas un enlace por WhatsApp semanas antes y cada invitado contesta a lo que le pides: una foto con la pareja, cómo la conoció. Con un toque lo conviertes en preguntas, y nada aparece en pantalla sin tu permiso.', 'respuestas'],
       ['Todos los invitados juegan a la vez', 'También quien no quiere salir a la pista. Se escanea el QR de la pantalla y se contesta sin levantarse de la mesa.', 'lobby'],
       ['Con el estilo de vuestra boda', 'Hay diseños de día y de noche, y puedes cambiar los colores para que vayan con las invitaciones.', 'pregunta'],
       ['Podio en la sala y álbum para casa', 'Los que mejor os conocen salen en grande en el podio. Después te descargas juntas todas las fotos que mandaron los invitados.', 'podio']],
@@ -25,6 +25,7 @@ export const CASOS = {
       ['La foto que se descubre', 'Empieza borrosa y se aclara poco a poco. Quien antes la reconoce, más puntos gana.', 'pregunta'],
       ['Preguntas ya escritas', 'Pones el nombre de quien cumple y aparecen las primeras. Cambias lo que quieras y añades las vuestras.', 'orden'],
       ['Nadie se queda mirando', 'Cada persona elige su piña y su nombre al entrar. No hay que salir delante de nadie ni saberse las reglas.', 'lobby'],
+      ['Y si os animáis, retos de pie', 'Mímica, tararear canciones, relevos con cuchara. La pantalla lleva el turno, el tiempo y los puntos, y tu móvil te dice qué hacer.', 'reto'],
       ['Acaba con un podio', 'Los tres primeros salen en grande. El premio lo pones tú.', 'podio']],
     dudas: [['Somos menos de diez, ¿tengo que pagar?', 'No. Hasta {gratis} personas es gratis, con todos los juegos.'], ['¿Sirve para jugar en casa?', 'Sí. Basta con conectar un portátil a la tele.']] },
   despedidas: { kind: 'despedida', tema: 'Fiestas', plan: 'fiesta', nav: 'Despedidas', ficha: 'Verdades, mentiras y quién es más probable que…',
@@ -42,6 +43,7 @@ export const CASOS = {
     puntos: [
       ['Hablan también los callados', 'Cada persona contesta desde su móvil o su ordenador. La nube de palabras enseña lo que piensa el grupo entero.', 'nube'],
       ['Funciona por videollamada', 'Compartes la pantalla del concurso y cada uno juega en su sitio. Quien está en remoto juega igual que quien está en la sala.', 'votacion'],
+      ['Retos para levantarse de la silla', 'Mímica, dibujar o construir la torre más alta, por equipos. La pantalla enseña las reglas, el tiempo y el marcador, y quien dirige ve en su móvil qué toca.', 'reto'],
       ['Con la imagen de tu empresa', 'Pones tu logotipo y tu color. Los equipos se pueden llamar como tus departamentos.', 'lobby'],
       ['Los resultados, en una hoja de cálculo', 'Descargas la clasificación al terminar.', 'ranking']],
     dudas: [['¿Hay factura?', 'Sí. Al pagar pones los datos y el NIF de la empresa, y las facturas se descargan desde el panel.'], ['Es solo para un día, ¿tengo que suscribirme?', 'No. Para un acto suelto puedes pagar solo ese evento.'], ['¿Qué datos pedís a los empleados?', 'Un nombre, que puede ser un apodo. Ni correo ni teléfono.'], ['Somos más de {capacidad}', 'Escríbenos y vemos qué necesitas.']] },
