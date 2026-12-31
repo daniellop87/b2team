@@ -42,6 +42,14 @@ export function ajusta(root) {
     x.style.removeProperty('font-size');
     for (let i = 0; i < 24 && t.offsetHeight > e.clientHeight; i++) x.style.setProperty('font-size', `${parseFloat(getComputedStyle(x).fontSize) * .94}px`, 'important');
   }
+  // Bingo: con frases largas se encoge un poco la que acaba de salir y, si no basta, se quitan las más antiguas.
+  for (const e of root.querySelectorAll('.bingo:not(.numeros)')) {
+    const x = e.querySelector('h1'), l = [...e.querySelectorAll('li')];
+    x.style.removeProperty('font-size'); for (const y of l) y.hidden = false;
+    const no = () => { const q = [...e.querySelectorAll('h1, p, li:not([hidden])')].map((y) => y.getBoundingClientRect()); return Math.max(...q.map((y) => y.bottom)) - Math.min(...q.map((y) => y.top)) > e.getBoundingClientRect().height; };
+    const encoge = (n) => { for (let i = 0; i < n && no(); i++) x.style.setProperty('font-size', `${parseFloat(getComputedStyle(x).fontSize) * .94}px`, 'important'); };
+    encoge(6); while (l.length && no()) l.pop().hidden = true; encoge(12);
+  }
   // Las respuestas de todos: se encoge la letra hasta que caben, sin bajar de lo que se lee de lejos; si aún sobran, las vistas previas dicen cuántas faltan.
   for (const e of root.querySelectorAll('.nube, .notas')) {
     const no = () => e.scrollWidth > e.clientWidth + 1 || e.lastElementChild.getBoundingClientRect().bottom > e.getBoundingClientRect().bottom + 1, alto = e.closest('.tele').clientHeight;
