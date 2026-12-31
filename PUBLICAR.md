@@ -138,7 +138,7 @@ sudo bash scripts/instalar-actualizador.sh
 ```
 
 - Solo se publica lo que esté en `main`. Protege esa rama en GitHub: quien pueda escribir en ella puede cambiar tu web.
-- Actualiza entre las 4:00 y las 8:00 y nunca con gente jugando. El horario se cambia en el panel, en «Sistema», donde también hay un botón para no esperar.
+- Actualiza entre las 4:00 y las 8:00 y nunca con gente jugando. El horario se cambia en el panel, en «Sistema», donde también hay dos botones para no esperar: «Actualizar ahora» lo hace en cuanto no juegue nadie, y «Forzar actualización» lo hace aunque haya partidas. Se cortan unos segundos y siguen donde estaban. El servidor atiende la petición en menos de cinco minutos.
 - Antes hace una copia. Si la versión nueva no arranca, vuelve a la anterior y lo avisa en el panel.
 - No toques a mano los ficheros del programa en el servidor: si encuentra cambios, no actualiza.
 - La carpeta del servidor tiene que haberse descargado con `git clone` y estar en `main`. Si el repositorio es privado, dale antes una clave al servidor (más abajo).

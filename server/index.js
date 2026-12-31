@@ -553,6 +553,8 @@ siembra(); fijaAforos(); arranca();
 sweepMedia();
 setInterval(() => { try { sweepMedia(); } catch (e) { console.error(e); } }, 6 * 3600e3).unref();
 
+// El túnel y Caddy guardan las conexiones más de los 5 segundos que da Node: si se cierra una justo al usarla, esa petición falla.
+server.keepAliveTimeout = 120e3;
 const port = Number(process.env.PORT ?? 3000);
 server.listen(port, () => console.log(`${MARCA} en http://localhost:${server.address().port} · cobros ${paymentsOn ? 'activados' : 'desactivados'}`));
 if (!legalOk) console.warn('Aviso: faltan datos del titular en los textos legales. Ejecuta: npm run comprobar');

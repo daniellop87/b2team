@@ -198,10 +198,23 @@ test('el permiso para actualizar sale del panel, y desde fuera no se ve', async 
   await call('PUT', '/api/admin/actualizar', { auto: false, desde: 0, hasta: 24, ya: true }); assert.equal(di('permiso'), 'si');
   di('mirado', 'nueva'); assert.deepEqual((await call('GET', '/api/admin/sistema')).body.actualizacion.cambios, ['Un cambio']);
   process.env.PORT = puerto;
+  // Con gente jugando solo entra la forzada, y se gasta una vez atendida: no corta una partida horas después.
+  const pide = (x) => call('PUT', '/api/admin/actualizar', { auto: true, desde: 0, hasta: 24, ...x }), estado = async () => (await call('GET', '/api/admin/sistema')).body.pedida;
+  const { createServer } = await import('node:http'), juegan = createServer((_q, r) => r.end('{"salas":2}')); await new Promise((r) => juegan.listen(0, r));
+  const { execFile } = await import('node:child_process'), permiso = () => new Promise((ok) => execFile(process.execPath, ['--no-warnings', 'scripts/actualizacion.js', 'permiso'], { env: { ...process.env, PORT: String(juegan.address().port) } }, (_e, t) => ok(t.trim())));
+  try {
+    await pide({ ya: true }); assert.match(await permiso(), /jugando/); assert.equal((await estado()).forzar, false);
+    await pide({ forzar: true }); assert.equal(await permiso(), 'si'); assert.equal((await estado()).forzar, true);
+    await pide({}); assert.equal(await permiso(), 'si', 'guardar el horario no la quita');
+    di('mirado', 'igual'); assert.equal(await estado(), null); assert.match(await permiso(), /jugando/);
+    await pide({ forzar: true }); di('error', 'GitHub no contesta'); assert.equal(await estado(), null, 'si falla, hay que volver a pedirla');
+    const visto = (await call('GET', '/api/admin/sistema')).body.actualizar; assert.equal(visto.forzar, undefined);
+    await call('PUT', '/api/admin/actualizar', { ...visto, ya: true }); assert.match(await permiso(), /jugando/, 'la normal no hereda lo de forzar');
+  } finally { juegan.close(); }
 });
 
 test('preparación a medida: se pide en la web, llega a mensajes y se entrega solo lo propio', async () => {
-  const pag = await call('GET', '/a-medida', undefined, ''); assert.equal(pag.status, 200); assert.match(pag.text, /Desde 295/); assert.match(pag.text, /consultar/);
+  const pag = await call('GET', '/a-medida', undefined, ''); assert.equal(pag.status, 200); assert.match(pag.text, /Desde 295 € \+ IVA/); assert.match(pag.text, /consultar/);
   for (const u of ['/', '/precios', '/para/empresas', '/sitemap.xml']) assert.match((await call('GET', u, undefined, '')).text, /\/a-medida/, u);
   assert.deepEqual((await call('GET', '/api/planes', undefined, '')).body.medida, { desde: 295 });
   assert.equal((await call('POST', '/api/contacto', { tipo: 'medida', name: 'Luz', email: 'luz@empresa.es', empresa: 'Faros S.\nL.', gente: 'De 25 a 100', body: 'Queremos celebrar los 20 años' }, '', '10.8.0.1')).status, 200);

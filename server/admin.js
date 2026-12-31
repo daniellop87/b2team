@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHmac, randomBytes } from 'node:crypto';
 import { all, asegura, DATA_DIR, get, id, MEDIA_DIR, run, tx } from './db.js';
-import { guarda, lee, relee, TEXTOS, web } from './ajustes.js';
+import { guarda, lee, pedida, relee, TEXTOS, web } from './ajustes.js';
 import { aplicaPlanes, ACTIVE, PLANS } from './plans.js';
 import { activaCupon, cancelaSub, capacityOf, creaCupon, cupones, fijaAforos, paymentsOn } from './pay.js';
 import { newReset } from './auth.js';
@@ -310,13 +310,13 @@ export function montarAdmin(app, { auth, fail, confirmPass, borraEvento, borraCu
   a('get', '/sistema', () => {
     const d = fs.statfsSync(DATA_DIR);
     return { version: process.env.VERSION || '', node: process.version, desde: Date.now() - process.uptime() * 1000, memoria: process.memoryUsage.rss(), base: tamano(path.join(DATA_DIR, 'ronda.db')), fotos: fs.readdirSync(MEDIA_DIR).length, libre: d.bavail * d.bsize, disco: d.blocks * d.bsize, correoOn, paymentsOn, vivas: enJuego(),
-      copia: relee('copia') || null, actualizar: { auto: true, desde: 4, hasta: 8, ...lee('actualizar') }, actualizacion: relee('actualizacion') || null, cola: get("SELECT COUNT(*) n FROM envios WHERE status='espera'").n,
+      copia: relee('copia') || null, actualizar: { auto: true, desde: 4, hasta: 8, ...lee('actualizar'), ya: undefined, forzar: undefined }, actualizacion: relee('actualizacion') || null, pedida: pedida(), cola: get("SELECT COUNT(*) n FROM envios WHERE status='espera'").n,
       avisos: all('SELECT * FROM avisos ORDER BY id DESC LIMIT 100'), registro: all('SELECT * FROM registro ORDER BY id DESC LIMIT 200') };
   });
   a('post', '/avisos/vistos', () => { run('UPDATE avisos SET visto=1 WHERE visto=0'); });
   a('put', '/actualizar', (req) => {
-    const b = cuerpo(req, { auto: true, ...lee('actualizar'), ya: undefined }), desde = entero(b.desde, 0, 23) ?? 4, hasta = entero(b.hasta, 0, 24) ?? 8;
-    guarda('actualizar', { ...lee('actualizar'), auto: b.auto === true, desde, hasta, ...(b.ya === true && { ya: Date.now() }) }); anota(req, b.ya === true ? 'Actualización pedida' : 'Actualizaciones automáticas', b.auto === true ? `activadas, de ${desde} a ${hasta} h` : 'desactivadas');
+    const b = cuerpo(req, { auto: true, ...lee('actualizar'), ya: undefined, forzar: undefined }), ya = b.ya === true || b.forzar === true, desde = entero(b.desde, 0, 23) ?? 4, hasta = entero(b.hasta, 0, 24) ?? 8;
+    guarda('actualizar', { ...lee('actualizar'), auto: b.auto === true, desde, hasta, ...(ya && { ya: Date.now(), forzar: b.forzar === true }) }); anota(req, ya ? (b.forzar === true ? 'Actualización forzada' : 'Actualización pedida') : 'Actualizaciones automáticas', b.auto === true ? `activadas, de ${desde} a ${hasta} h` : 'desactivadas');
   });
   a('post', '/2fa', (req) => { const c = nuevoTotp(); guarda(`2fa-${req.user.id}`, c); return { clave: c, url: `otpauth://totp/${encodeURIComponent('Haz Piña')}:${encodeURIComponent(req.user.email)}?secret=${c}&issuer=${encodeURIComponent('Haz Piña')}` }; });
   a('post', '/2fa/activar', async (req) => { await confirmPass(req); const c = lee(`2fa-${req.user.id}`); if (!c || !totpVale(req.user.id, c, req.body.codigo)) fail(400, 'Ese código no coincide. Prueba con el siguiente.'); run('UPDATE users SET totp=? WHERE id=?', c, req.user.id); run('DELETE FROM ajustes WHERE clave=?', `2fa-${req.user.id}`); anota(req, 'Segundo paso activado'); });

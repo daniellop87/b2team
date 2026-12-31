@@ -328,6 +328,6 @@ try {
       h('section', { class: 'pila' }, tabs, body),
       h('aside', { class: 'pila' }, vista,
         h('section', { class: 'tarjeta sala' }, h('img', { src: `/qr/jugar/${ev.code}`, alt: `Código QR para entrar en la sala ${ev.code}`, width: 110, height: 110 }), h('div', {}, h('p', {}, 'Código para jugar'), h('p', { class: 'codigo' }, ev.code), h('a', { href: `/cartel/${id}`, target: '_blank' }, 'Imprimir para las mesas'))), planBox(),
-        ev.kind === 'empresa' && pricing.medida && h('section', { class: 'tarjeta pila corta' }, h('h2', {}, '¿Te lo preparamos?'), h('p', {}, `Hacemos el juego con la historia y la gente de tu empresa. ${pricing.medida.desde ? `Desde ${euros(pricing.medida.desde * 100)}, a consultar.` : 'Precio a consultar.'}`), h('a', { href: '/a-medida', target: '_blank' }, 'Ver la preparación a medida')))));
+        ev.kind === 'empresa' && pricing.medida && h('section', { class: 'tarjeta pila corta' }, h('h2', {}, '¿Te lo preparamos?'), h('p', {}, `Hacemos el juego con la historia y la gente de tu empresa. ${pricing.medida.desde ? `Desde ${euros(pricing.medida.desde * 100)} + IVA, a consultar.` : 'Precio a consultar.'}`), h('a', { href: '/a-medida', target: '_blank' }, 'Ver la preparación a medida')))));
   draw();
 } catch (e) { failPage(e.message, '/panel', 'Ver tus eventos'); }

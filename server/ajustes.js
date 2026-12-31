@@ -10,6 +10,11 @@ export function guarda(k, v) {
 }
 // Para lo que puede haber escrito otro proceso (las órdenes de scripts/).
 export const relee = (k) => { const r = get('SELECT valor FROM ajustes WHERE clave=?', k); if (r) mem.set(k, JSON.parse(r.valor)); return mem.get(k); };
+// Actualización pedida desde el panel y todavía sin atender: vale doce horas, a cualquier hora del día. La forzada, una: puede cortar una partida.
+export function pedida() {
+  const c = relee('actualizar') || {}, a = relee('actualizacion') || {};
+  return c.ya > Math.max(a.hecha || 0, a.fallo || 0, a.atendida || 0) && Date.now() - c.ya < (c.forzar ? 36e5 : 432e5) ? { ya: c.ya, forzar: c.forzar === true } : null;
+}
 if (!lee('secreto')) guarda('secreto', randomBytes(32).toString('hex'));
 
 const FABRICA = {
