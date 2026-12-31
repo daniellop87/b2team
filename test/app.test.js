@@ -512,3 +512,12 @@ test('sin proxy declarado, inventarse la dirección no salta los límites', asyn
   let ult; for (let i = 0; i < 60 && ult !== 429; i++) ult = (await call('POST', '/api/contacto', { name: 'A', email: 'a@b.es', body: 'Hola, una duda' }, { 'x-forwarded-for': `198.51.100.${i}`, 'cf-connecting-ip': `198.51.100.${i}` })).status;
   assert.equal(ult, 429);
 });
+
+test('los estilos de la web no tocan las pantallas de ejemplo que lleva dentro', () => {
+  const css = fs.readFileSync('public/css/sitio.css', 'utf8').replace(/\/\*[^]*?\*\//g, ''), pinta = ['escena', 'marca'].map((f) => fs.readFileSync(`public/js/${f}.js`, 'utf8')).join('');
+  const usa = new Set([...pinta.matchAll(/class: [`']([^`'$]*)/g)].flatMap((m) => m[1].split(/\s+/)).filter(Boolean)); assert.ok(usa.has('fichas') && usa.has('texto'));
+  const malos = [...css.matchAll(/([^{}]+)\{/g)].flatMap((m) => m[1].split(',')).map((x) => x.trim()).filter((x) => {
+    const uno = /^\.([\w-]+)/.exec(x)?.[1]; return usa.has(uno) || /^\.(punto|noche)\b[^>]* (h1|h2|h3|p|li|ul|strong|span)\b/.test(x) && !x.includes(':not(.visor)');
+  });
+  assert.deepEqual(malos, []);
+});

@@ -49,7 +49,7 @@ if (juego) {
   const TIPO = { nube: 'empresa', text: 'despedida', poll: 'cumple', orden: 'boda', slide: 'bar', numero: 'empresa', union: 'empresa' };
   const pon = (b) => { for (const x of todos('[data-juego]')) x.setAttribute('aria-pressed', String(x === b)); pinta(juego, muestra(b.dataset.juego, TIPO[b.dataset.juego] || 'bar')); juego.setAttribute('aria-label', `Ejemplo en pantalla: ${b.querySelector('strong').textContent}`); };
   for (const b of todos('[data-juego]')) b.addEventListener('click', () => pon(b));
-  alVer(juego, () => { pon(document.querySelector('[data-juego]')); letra.then(() => ajusta(juego)); });
+  alVer(juego, () => { pon(document.querySelector('[data-juego][aria-pressed=true]')); letra.then(() => ajusta(juego)); });
 }
 
 // ---------- las cuentas ----------
