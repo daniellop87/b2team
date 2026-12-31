@@ -23,7 +23,7 @@ import { conClave, cuidado, montarApi } from './api.js';
 import { MANDO } from './operaciones.js';
 import { web } from './ajustes.js';
 import { abre, apunta, arranca, bienvenida, confirma, cuenta, daBaja, origenDe, responde, suma, vuelca } from './marketing.js';
-import { hayActivas, mensajePagina, montarWeb, olvida, siembra } from './web.js';
+import { hayActivas, mensajePagina, montarWeb, olvida, siembra, SOFARRA } from './web.js';
 import { PACKS, template } from './templates.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -241,7 +241,7 @@ app.post('/api/boletin/confirmar', (req, res) => { if (!confirma(conToken('bolet
 app.post('/api/boletin/baja', (req, res) => { daBaja(conToken('baja', req)); asegura(); res.json({ ok: true }); });
 app.post('/api/salir', (req, res) => { endSession(req, res); res.json({ ok: true }); });
 app.get('/api/yo', auth, (req, res) => { const u = pubUser(req.user); res.json({ ...u, billing: u.billing && !enApp(req), noticias: noticiasDe(req.user), opina: Boolean(get('SELECT 1 x FROM events WHERE user_id=? AND terminado IS NOT NULL', req.user.id)) && !get('SELECT 1 x FROM opiniones WHERE user_id=?', req.user.id) }); });
-app.get('/api/planes', (req, res) => res.json({ plans: enApp(req) ? {} : enVenta(), free: FREE_CAPACITY, paymentsOn: paymentsOn && !enApp(req), correoOn, enApp: enApp(req) }));
+app.get('/api/planes', (req, res) => res.json({ sofarra: enApp(req) ? null : SOFARRA, plans: enApp(req) ? {} : enVenta(), free: FREE_CAPACITY, paymentsOn: paymentsOn && !enApp(req), correoOn, enApp: enApp(req) }));
 
 // ---------- eventos ----------
 const itemsOf = (evId) => all('SELECT * FROM items WHERE event_id=? ORDER BY pos', evId).map((i) => ({ id: i.id, type: i.type, data: JSON.parse(i.data) }));

@@ -19,6 +19,9 @@ CORREO_DE=
 # Cuántos correos por minuto admite tu proveedor
 CORREOS_POR_MINUTO=30
 
+# Sofarra, para recomendarla en la portada a quien juega en casa. Vacío, no sale.
+SOFARRA_URL=
+
 # Aplicaciones, para que los QR se abran dentro de ellas (ver APPS.md)
 ANDROID_SHA256=
 APPLE_EQUIPO=

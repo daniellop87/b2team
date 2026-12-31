@@ -33,10 +33,13 @@ function cabecera(actual) {
 </div></header>`;
 }
 const boletin = (de) => `<form class="boletin" data-boletin="${de}"><label for="b-${de}">Ideas para tus eventos en tu correo, de vez en cuando</label><div><input id="b-${de}" name="email" type="email" required autocomplete="email" placeholder="tu@correo.es"><button class="btn">Apuntarme</button></div><input class="miel" name="web" tabindex="-1" autocomplete="off" aria-hidden="true"><p class="letrita">Te pediremos que lo confirmes. Te das de baja con un clic. <a href="/legal/privacidad">Privacidad</a>.</p><p class="dicho" role="status"></p></form>`;
+// Sofarra, la aplicación hermana para casa. Solo se recomienda si tiene dirección, y nunca dentro de las aplicaciones.
+export const SOFARRA = (() => { try { const u = new URL(process.env.SOFARRA_URL || ''); if (u.protocol !== 'https:') return null; u.search = '?de=hazpina&utm_source=hazpina&utm_medium=web'; return u.href; } catch { return null; } })();
+const sofarra = () => (SOFARRA ? `<section class="sofarra ancho"><div><h2>¿Y en casa, con los de siempre?</h2><p>Para eso hicimos Sofarra: más de cien minijuegos en la tele del salón, hasta diez personas y el móvil como mando. No hay nada que preparar, y cambia con cada época del año.</p><p><a class="btn fuerte" href="${esc(SOFARRA)}" rel="noopener">Jugar a Sofarra</a></p></div></section>` : '');
 const pie = (w) => `<footer class="piesitio"><div class="ancho">
 <div class="marca"><a class="logo" href="/" aria-label="${MARCA}, inicio" data-logo></a><p>Concursos en directo para bares, celebraciones y empresas.</p>${boletin('pie')}</div>
 <nav aria-label="Para quién"><h2>Para quién</h2>${Object.entries(CASOS).map(([k, c]) => `<a href="/para/${k}">${c.nav}</a>`).join('')}</nav>
-<nav aria-label="${MARCA}"><h2>${MARCA}</h2><a href="/precios">Precios</a><a href="/blog">Blog</a><a href="/contacto">Contacto</a><a href="/desarrolladores">API y agentes de IA</a><a href="/panel">Mi cuenta</a>${redes(w).map(([u, n]) => `<a href="${esc(u)}" rel="noopener">${n}</a>`).join('')}</nav>
+<nav aria-label="${MARCA}"><h2>${MARCA}</h2><a href="/precios">Precios</a><a href="/blog">Blog</a><a href="/contacto">Contacto</a><a href="/desarrolladores">API y agentes de IA</a><a href="/panel">Mi cuenta</a>${SOFARRA ? `<a href="${esc(SOFARRA)}" rel="noopener">Sofarra, para jugar en casa</a>` : ''}${redes(w).map(([u, n]) => `<a href="${esc(u)}" rel="noopener">${n}</a>`).join('')}</nav>
 <nav aria-label="Textos legales"><h2>Legal</h2><a href="/legal/aviso">Aviso legal</a><a href="/legal/privacidad">Privacidad</a><a href="/legal/cookies">Cookies</a><a href="/legal/condiciones">Condiciones</a><a href="/legal/denunciar">Denunciar contenido</a></nav>
 </div></footer>`;
 
@@ -106,6 +109,7 @@ ${calculadora()}
 <section class="invitados ancho"><div><h2>En las celebraciones, el concurso lo escriben los invitados</h2><p>Mandas un enlace por WhatsApp y cada invitado contesta a lo que le pides: una foto de pequeño, cómo conoció a la pareja. Con un toque lo conviertes en preguntas. Tú eliges qué sale, y al terminar te descargas todas las fotos juntas.</p><p><a class="btn" href="/para/bodas">Ver cómo queda en una boda</a></p></div>${escena('respuestas', 'boda', 'Respuestas de los invitados en pantalla')}</section>
 ${opiniones()}
 <section class="ancho" id="precios"><h2>Paga por tu evento o por todo el mes</h2><p class="entradilla">Si es una fiesta suelta, desde ${min ? euros(min.price) : 'un solo pago'} y sin suscripción. Si lo haces cada semana, sale mejor el plan mensual.</p>${precios('local')}${garantias}</section>
+${sofarra()}
 <section class="dudas ancho"><h2>Lo que suele preguntar la gente</h2><div>${dudasHtml(w.dudas)}<p>¿Te queda otra duda? <a href="/contacto">Escríbenos</a>.</p></div></section>
 ${delBlog(publicados().slice(0, 3))}${cierre()}` });
   },

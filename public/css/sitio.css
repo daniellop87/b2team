@@ -86,3 +86,4 @@ main > .tope { padding-top: clamp(36px, 5vw, 72px); } .sitio .tope h1 { font-siz
   .tabla-api tr { padding: 12px 0; border-bottom: 1px solid #d8e0d6; }
   .tabla-api td:last-child:before { content: 'Permiso: '; color: #4c6157; }
 }
+.sofarra > div { background: #FF5D5D; color: #15151F; border-radius: 24px; padding: clamp(28px, 5vw, 64px); display: grid; gap: 16px; justify-items: start; } .sofarra p { font-size: 1.15rem; max-width: 36em; font-weight: 500; }
