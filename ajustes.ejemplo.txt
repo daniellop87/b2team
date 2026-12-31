@@ -12,10 +12,12 @@ LEGAL_ALOJAMIENTO=
 STRIPE_SECRET_KEY=
 STRIPE_WEBHOOK_SECRET=
 
-# Correo, para recuperar contraseñas. Lo da tu proveedor de correo.
+# Correo: contraseñas, respuestas y campañas. Lo da tu proveedor de correo.
 # smtps://usuario:clave@servidor:465  (si la clave lleva símbolos, codifícalos: @ es %40)
 SMTP_URL=
 CORREO_DE=
+# Cuántos correos por minuto admite tu proveedor
+CORREOS_POR_MINUTO=30
 
 # Aplicaciones, para que los QR se abran dentro de ellas (ver APPS.md)
 ANDROID_SHA256=

@@ -14,4 +14,8 @@ const borrar = h('form', { class: 'tarjeta pila', onsubmit: act(async () => {
   if (!(await confirmar('¿Borrar tu cuenta?', 'Se borran todos tus eventos, fotos y resultados. No se puede recuperar.', 'Sí, borrar mi cuenta'))) return;
   await api('/api/cuenta/borrar', { password: borrar.password.value }); location.href = '/';
 }) }, h('h2', {}, 'Borrar la cuenta'), h('p', { class: 'suave' }, 'Antes de hacerlo, descarga las fotos y los resultados que quieras conservar.'), pass('password', 'Tu contraseña', 'current-password'), h('button', { class: 'btn' }, 'Borrar mi cuenta'));
-show(h('header', { class: 'cabecera' }, logo('/'), h('a', { href: '/panel' }, 'Tus eventos')), h('div', { class: 'cuenta pila' }, h('h1', {}, 'Mi cuenta'), h('p', {}, `${me.name}, ${me.email}`), cambio, borrar));
+const noticias = h('form', { class: 'tarjeta pila', onsubmit: act(async () => {
+  const r = await api('/api/cuenta/noticias', { si: noticias.si.checked });
+  toast(r.noticias === 'pendiente' ? 'Te hemos mandado un correo para confirmarlo.' : r.noticias === 'activo' ? 'Guardado.' : 'Hecho. No te mandaremos más novedades.');
+}) }, h('h2', {}, 'Correos'), h('label', { class: 'casilla' }, h('input', { type: 'checkbox', name: 'si', checked: ['activo', 'pendiente'].includes(me.noticias) }), h('span', {}, 'Recibir ideas y novedades', h('small', {}, me.noticias === 'pendiente' ? 'Falta que lo confirmes desde el correo que te mandamos.' : 'Los avisos imprescindibles de tu cuenta llegan siempre.'))), h('button', { class: 'btn' }, 'Guardar'));
+show(h('header', { class: 'cabecera' }, logo('/'), h('div', { class: 'fila' }, me.admin && h('a', { href: '/admin' }, 'Administración'), h('a', { href: '/panel' }, 'Tus eventos'))), h('div', { class: 'cuenta pila' }, h('h1', {}, 'Mi cuenta'), h('p', {}, `${me.name}, ${me.email}`), cambio, noticias, !me.admin && borrar));

@@ -1,5 +1,6 @@
 // Dice qué falta para abrir al público. No enseña ninguna clave.   npm run comprobar
 import { comprobarCorreo, correoOn } from '../server/correo.js';
+import { all } from '../server/db.js';
 import { legalOk, titular } from '../server/legal.js';
 import { HOOK_EVENTS } from '../server/pay.js';
 
@@ -25,6 +26,10 @@ if (key) {
 }
 if (correoOn) await comprobarCorreo().then(() => mira(true, 'El correo se puede enviar'), (e) => mira(false, '', `El servidor de correo no acepta la conexión: ${e.code || e.message}`));
 else mira(false, '', 'Correo: SMTP_URL y CORREO_DE (sin él nadie puede recuperar su contraseña)');
+
+const jefes = all("SELECT totp FROM users WHERE rol='admin'");
+mira(jefes.length, 'Hay quien administre la web', 'Nadie puede entrar en /admin: npm run admin -- jefe tu@correo');
+if (jefes.length) mira(jefes.every((u) => u.totp), 'La administración pide el segundo paso', 'Segundo paso para entrar, en /admin, Sistema');
 
 console.log(faltan ? `\nQueda${faltan === 1 ? '' : 'n'} ${faltan} por resolver.` : '\nTodo listo para abrir.');
 process.exit(faltan ? 1 : 0);

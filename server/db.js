@@ -61,6 +61,57 @@ const MIGRATIONS = [
      plan TEXT NOT NULL, event_id TEXT, created INTEGER NOT NULL);`,
   // Sin estos índices, borrar participantes o fotos recorre las tablas de todos los clientes y congela las partidas en marcha.
   'CREATE INDEX answers_player ON answers(player_id); CREATE INDEX contribs_media ON contribs(media);',
+  // Negocio: administración, ventas, blog, marketing y estadísticas.
+  `ALTER TABLE users ADD COLUMN rol TEXT NOT NULL DEFAULT 'cliente';
+   ALTER TABLE users ADD COLUMN suspendido INTEGER;
+   ALTER TABLE users ADD COLUMN notas TEXT NOT NULL DEFAULT '';
+   ALTER TABLE users ADD COLUMN origen TEXT NOT NULL DEFAULT '';
+   ALTER TABLE users ADD COLUMN totp TEXT;
+   ALTER TABLE events ADD COLUMN terminado INTEGER;
+   ALTER TABLE subs ADD COLUMN importe INTEGER;
+   ALTER TABLE subs ADD COLUMN cada TEXT;
+   ALTER TABLE subs ADD COLUMN creada INTEGER;
+   CREATE INDEX subs_user ON subs(user_id);
+   CREATE INDEX events_created ON events(created);
+   CREATE INDEX users_created ON users(created);
+   CREATE TABLE ajustes (clave TEXT PRIMARY KEY, valor TEXT NOT NULL);
+   CREATE TABLE pagos (
+     id TEXT PRIMARY KEY, user_id TEXT REFERENCES users(id) ON DELETE SET NULL, plan TEXT NOT NULL, event_id TEXT,
+     importe INTEGER NOT NULL, devuelto INTEGER NOT NULL DEFAULT 0, intent TEXT, factura TEXT, created INTEGER NOT NULL);
+   CREATE INDEX pagos_created ON pagos(created);
+   CREATE INDEX pagos_user ON pagos(user_id);
+   CREATE INDEX pagos_intent ON pagos(intent);
+   CREATE TABLE articulos (
+     id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, title TEXT NOT NULL, excerpt TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '',
+     category TEXT NOT NULL DEFAULT '', cover TEXT NOT NULL DEFAULT '', cover_alt TEXT NOT NULL DEFAULT '', seo_title TEXT NOT NULL DEFAULT '', seo_desc TEXT NOT NULL DEFAULT '',
+     status TEXT NOT NULL DEFAULT 'borrador', published INTEGER, created INTEGER NOT NULL, updated INTEGER NOT NULL);
+   CREATE INDEX articulos_fecha ON articulos(status, published);
+   CREATE TABLE contactos (
+     id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, status TEXT NOT NULL, origen TEXT NOT NULL DEFAULT '',
+     created INTEGER NOT NULL, confirmado INTEGER, baja INTEGER);
+   CREATE TABLE campanas (
+     id TEXT PRIMARY KEY, subject TEXT NOT NULL, body TEXT NOT NULL, segment TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'borrador',
+     created INTEGER NOT NULL, enviar INTEGER, enviada INTEGER);
+   CREATE TABLE envios (
+     id TEXT PRIMARY KEY, clave TEXT NOT NULL, email TEXT NOT NULL, campana TEXT REFERENCES campanas(id) ON DELETE CASCADE,
+     tipo TEXT NOT NULL, datos TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'espera', intentos INTEGER NOT NULL DEFAULT 0,
+     cuando INTEGER NOT NULL, enviado INTEGER, error TEXT, UNIQUE (clave, email));
+   CREATE INDEX envios_cola ON envios(status, cuando);
+   CREATE INDEX envios_campana ON envios(campana, status);
+   CREATE INDEX envios_email ON envios(email);
+   CREATE TABLE mensajes (
+     id TEXT PRIMARY KEY, tipo TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL, asunto TEXT NOT NULL DEFAULT '', body TEXT NOT NULL,
+     status TEXT NOT NULL DEFAULT 'nuevo', respuestas TEXT NOT NULL DEFAULT '[]', created INTEGER NOT NULL);
+   CREATE INDEX mensajes_fecha ON mensajes(status, created);
+   CREATE TABLE opiniones (
+     id TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, firma TEXT NOT NULL,
+     body TEXT NOT NULL, nota INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pendiente', created INTEGER NOT NULL);
+   CREATE TABLE visitas (
+     dia TEXT NOT NULL, ruta TEXT NOT NULL, origen TEXT NOT NULL, campana TEXT NOT NULL,
+     vistas INTEGER NOT NULL DEFAULT 0, personas INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (dia, ruta, origen, campana));
+   CREATE TABLE metricas (dia TEXT NOT NULL, clave TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (dia, clave));
+   CREATE TABLE registro (id INTEGER PRIMARY KEY, created INTEGER NOT NULL, quien TEXT NOT NULL, accion TEXT NOT NULL, detalle TEXT NOT NULL DEFAULT '');
+   CREATE TABLE avisos (id INTEGER PRIMARY KEY, created INTEGER NOT NULL, texto TEXT NOT NULL, visto INTEGER NOT NULL DEFAULT 0);`,
 ];
 db.exec('CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)');
 for (let v = db.prepare('SELECT MAX(version) v FROM schema_version').get().v ?? 0; v < MIGRATIONS.length; v++) {

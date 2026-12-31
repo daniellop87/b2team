@@ -9,7 +9,7 @@ Calcula una tarde, más lo que tarden en verificarte Stripe y el proveedor de co
 | Dominio `hazpina.com` (y mejor también `hazpiña.com`) | La dirección de la web y de los QR |
 | Un servidor Linux con 2 GB de memoria y Docker | Donde funciona la aplicación. Mejor en la Unión Europea, por los datos |
 | Cuenta de Stripe | Cobrar con tarjeta |
-| Un correo con envío SMTP | Mandar los enlaces para recuperar la contraseña |
+| Un correo con envío SMTP | Recuperar contraseñas, contestar mensajes y mandar campañas |
 
 En el dominio, crea un registro `A` que apunte a la IP del servidor. En el servidor, abre los puertos 80 y 443.
 
@@ -39,19 +39,27 @@ Arranca. El certificado HTTPS se pide y se renueva solo:
 docker compose up -d --build
 ```
 
+Crea tu cuenta en la web y dale acceso al panel de administración:
+
+```bash
+docker compose exec app npm run admin -- jefe tu@correo.es
+```
+
+Vuelve a entrar y abre `https://hazpina.com/admin`. En «Sistema», activa el segundo paso: esa cuenta ve los datos de todos.
+
 ## 3. Cobros
 
 Haz primero todo esto en el modo de prueba de Stripe.
 
 1. Copia la clave secreta en `STRIPE_SECRET_KEY`.
-2. Crea un webhook a `https://hazpina.com/api/stripe` con estos eventos: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `customer.subscription.created`, `customer.subscription.updated` y `customer.subscription.deleted`. Copia su secreto en `STRIPE_WEBHOOK_SECRET`.
+2. Crea un webhook a `https://hazpina.com/api/stripe` con estos eventos: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid` y `charge.refunded`. Copia su secreto en `STRIPE_WEBHOOK_SECRET`.
 3. Activa el portal de clientes y permite cancelar suscripciones, eligiendo que terminen al final del periodo pagado. Desde ahí se dan de baja y descargan sus facturas.
 4. Rellena los datos de tu empresa y tu NIF, que salen en las facturas.
 5. Vuelve a ejecutar `docker compose up -d`. Crea una cuenta solo para probar, compra un plan con la tarjeta de prueba `4242 4242 4242 4242` y mira que suba el aforo.
 6. Borra esa cuenta con `docker compose exec app npm run admin -- borrar CORREO seguro`, para que no se quede con planes de mentira.
 7. Repite los pasos del 1 al 4 con el modo real de Stripe, haz una compra de verdad y devuélvetela desde Stripe.
 
-Los precios están en `server/plans.js`. Son finales, con impuestos incluidos.
+Los precios se cambian en el panel, en «Ventas y precios». Son finales, con impuestos incluidos. Allí también se crean los cupones.
 
 **Pregunta a tu gestoría** por el alta de actividad, el IVA (sobre todo si vendes fuera de España) y si las facturas de Stripe te sirven o necesitas un programa de facturación. La aplicación no calcula ni declara impuestos.
 
@@ -65,7 +73,7 @@ docker compose exec app npm run comprobar
 
 Antes de vender, haz un ensayo en un local real: la tele que vayas a usar, su wifi, varios móviles distintos y el volumen puesto.
 
-La voz del presentador la pone el ordenador de la pantalla. En Windows, Edge suele traer las mejores voces en español. El mando avisa si no hay ninguna.
+La voz del presentador viene apagada. La pone el ordenador de la pantalla y en algunos suena mal: escúchala antes de activarla. En Windows, Edge suele traer las mejores voces en español. El mando avisa si no hay ninguna.
 
 ## 5. Copias de seguridad
 
@@ -105,9 +113,31 @@ docker compose exec app npm run repasar
 
 Cuando compruebes que todo está bien, borra la carpeta `antes-…` que ha quedado en los datos: contiene información personal.
 
-## 6. Día a día
+## 6. Actualizaciones automáticas
 
-Actualizar a una versión nueva. Hazlo cuando no haya eventos en marcha; si los hay, se cortan unos segundos y siguen donde estaban:
+El servidor puede mirar cada cinco minutos si hay una versión nueva en la rama `main` de GitHub y ponerla solo. Para activarlo:
+
+```bash
+sudo bash scripts/instalar-actualizador.sh
+```
+
+- Solo se publica lo que esté en `main`. Protege esa rama en GitHub: quien pueda escribir en ella puede cambiar tu web.
+- Actualiza entre las 4:00 y las 8:00 y nunca con gente jugando. El horario se cambia en el panel, en «Sistema», donde también hay un botón para no esperar.
+- Antes hace una copia. Si la versión nueva no arranca, vuelve a la anterior y lo avisa en el panel.
+- No toques a mano los ficheros del programa en el servidor: si encuentra cambios, no actualiza.
+- La carpeta del servidor tiene que haberse descargado con `git clone` y estar en `main`. Si haces privado el repositorio, crea en GitHub una clave de despliegue de solo lectura para ese servidor.
+
+Lo que ha hecho se ve con:
+
+```bash
+journalctl -u haz-pina-actualizar -n 50
+```
+
+## 7. Día a día
+
+Casi todo se hace desde `/admin`: clientes, ventas, precios, cupones, blog, campañas, mensajes y textos de la web. Desde el servidor también puedes hacer lo siguiente.
+
+Actualizar a mano. Hazlo cuando no haya eventos en marcha; si los hay, se cortan unos segundos y siguen donde estaban:
 
 ```bash
 git pull && docker compose up -d --build
@@ -135,7 +165,14 @@ Usa un servicio de vigilancia que abra `https://hazpina.com/salud` cada pocos mi
 
 Las aplicaciones de Android y iPhone se preparan aparte, cuando la web ya funciona: ver `APPS.md`.
 
-## 7. Antes de anunciarte
+## 8. Darte a conocer
+
+1. Da de alta la web en Google Search Console, pega su código en «Textos de la web» y manda allí la dirección `/sitemap.xml`.
+2. En «Visitas» hay un creador de enlaces. Usa uno distinto para cada anuncio, cartel o red social y verás cuál trae clientes.
+3. Antes de mandar una campaña, configura SPF, DKIM y DMARC con tu proveedor de correo y mira cuántos envíos al día permite. Si te pide ir más despacio, cambia `CORREOS_POR_MINUTO` en los ajustes.
+4. Las campañas solo llegan a quien ha pedido recibirlas y lo ha confirmado. No cargues listas compradas: es ilegal y estropea la reputación de tu correo.
+
+## 9. Antes de anunciarte
 
 - Haz que un abogado revise los textos de `server/legal.js`. Describen lo que hace la aplicación, pero son una base, no asesoramiento legal.
 - Consulta la marca «Haz Piña» en la OEPM y regístrala si está libre.

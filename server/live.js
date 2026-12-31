@@ -1,5 +1,6 @@
 import { createHash, randomInt } from 'node:crypto';
 import { all, get, run, tx } from './db.js';
+import { suma } from './marketing.js';
 import { lectura } from '../public/js/locutor.js';
 import { cleanConfig, cleanSound, issue, number, SCORED, str, BINGO_CELLS, BINGO_COLS, BINGO_ROWS } from './items.js';
 
@@ -31,6 +32,8 @@ export function getRoom(eventId, create = true) {
   }
   return r || null;
 }
+// Salas con gente dentro ahora mismo. También decide si es buen momento para actualizar el programa.
+export const enJuego = () => [...rooms.values()].filter((r) => r.sockets.size && (r.live || r.connected().size)).map((r) => ({ id: r.id, title: r.ev.title, code: r.ev.code, phase: r.state.phase, jugadores: r.connected().size, pantallas: [...r.sockets].filter((s) => s.role === 'screen').length }));
 // Alguien puede unirse y no llegar a abrir la partida: una sala sin nadie no se queda en memoria. El estado está en disco.
 setInterval(() => { for (const r of rooms.values()) if (!r.sockets.size && Date.now() - r.uso > 60000) r.destroy(); }, 30000).unref();
 export function dropRoom(eventId) {
@@ -187,6 +190,8 @@ class Room {
   set(patch) {
     this.sinPulsos();
     if (patch.phase === 'open') this.abierta = Date.now();
+    if (patch.phase === 'end' && this.state.phase !== 'end') run('UPDATE events SET terminado=? WHERE id=?', Date.now(), this.id);
+    if (this.state.phase === 'lobby' && patch.phase && patch.phase !== 'end') suma('partidas');
     this.state = { ...freshState(), played: this.state.played || [], seq: this.state.seq + 1, ...patch };
     this.save(); this.arm(); this.push();
   }

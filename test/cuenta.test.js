@@ -50,9 +50,10 @@ test('contraseña olvidada: enlace por correo, de un solo uso, y cierra las sesi
   const vieja = cookie;
   assert.deepEqual((await call('POST', '/api/olvido', { email: 'nadie@ejemplo.es' })).body, { ok: true });
   assert.deepEqual((await call('POST', '/api/olvido', { email: 'olvido@ejemplo.es' })).body, { ok: true });
-  await until(() => correos.length, 'el correo');
-  assert.equal(correos.length, 1, 'solo se escribe a quien tiene cuenta');
-  const texto = correos[0].replace(/=\r\n/g, '').replace(/=3D/g, '=');
+  const deClave = () => correos.filter((c) => /#clave/.test(c.replace(/=\r\n/g, '')));
+  await until(() => deClave().length, 'el correo');
+  assert.equal(deClave().length, 1); assert.ok(!correos.some((c) => /nadie@/.test(c)), 'solo se escribe a quien tiene cuenta');
+  const texto = deClave()[0].replace(/=\r\n/g, '').replace(/=3D/g, '=');
   const token = /https:\/\/ejemplo\.es\/entrar#clave=([a-f0-9]{64})/.exec(texto)?.[1];
   assert.ok(token, texto);
   assert.equal((await call('POST', '/api/clave', { token, password: 'corta' })).status, 400);
@@ -70,7 +71,7 @@ test('cambiar la contraseña y borrar la cuenta piden la actual, y borrar lo bor
   const r = await call('POST', '/api/cuenta/clave', { password: 'contraseña1', nueva: 'nueva-clave-1' });
   assert.equal(r.status, 200); cookie = r.set;
   const { id } = (await call('POST', '/api/eventos', { kind: 'bar', title: 'Adiós' })).body, uid = db.get('SELECT id FROM users WHERE email=?', 'baja@ejemplo.es').id;
-  db.run('INSERT INTO subs VALUES (?,?,?,?,?)', 'sub_1', uid, 'local', 'active', 1);
+  db.run('INSERT INTO subs (id, user_id, plan, status, updated) VALUES (?,?,?,?,?)', 'sub_1', uid, 'local', 'active', 1);
   assert.equal((await call('POST', '/api/cuenta/borrar', { password: 'nueva-clave-1' })).status, 409, 'con una suscripción de Stripe viva no se borra');
   db.run("UPDATE subs SET status='canceled'");
   assert.equal((await call('POST', '/api/cuenta/borrar', { password: 'mala' })).status, 403);
@@ -108,7 +109,7 @@ test('sonido: se maneja desde el mando y la cuenta atrás espera al presentador 
   cmd('start'); await until(() => tele.s.phase === 'ready' || tele.s.phase === 'open', 'primera'); assert.equal(tele.s.intro, 100, 'sin sonido no se espera');
   await until(() => host.s.phase === 'open', 'abierta');
   tele.manda({ t: 'sound', on: true, voice: true }); await until(() => host.s.tele.voice, 'voz');
-  cmd('sound', { v: { volume: 99, music: false, style: '__proto__' } });
+  cmd('sound', { v: { volume: 99, music: false, voice: true, style: '__proto__' } });
   await until(() => tele.s.sound.music === false, 'música apagada');
   assert.deepEqual(tele.s.sound, { music: false, voice: true, volume: 10, style: null });
   assert.equal((await call('GET', `/api/eventos/${id}`)).body.config.sound.music, false, 'se guarda');

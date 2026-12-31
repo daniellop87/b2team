@@ -60,7 +60,7 @@ await paso('organizar', async () => {
   await p.va(`${fuera}/directo/${id}`); await p.hasta('.barra .btn'); await mira('mando');
 });
 await paso('avisos', async () => { await p.va(`${fuera}/evento/${id}`); await p.hasta('.abrir'); await p.ev(() => import('/js/comun.js').then((m) => { window.r = 'nada'; m.confirmar('¿Borrar?', 'De prueba').then((v) => { window.r = v; }); })); await p.hasta('dialog[open]'); await mira('aviso'); await p.toca('dialog button[value=si]'); await espera(300); const r = await p.ev(() => window.r); if (r !== true) throw new Error(`responde ${r}`); });
-await paso('portada', async () => { await p.va(fuera); await p.hasta('#planes article, .inicio'); await mira('portada'); });
+await paso('portada', async () => { await p.va(fuera); await p.hasta('#juegos, .inicio'); await mira('portada'); });
 host.close(); p.cierra();
 if (p.errores.length) fallos.push(...p.errores.map((e) => `error de JavaScript: ${e.slice(0, 300)}`));
 console.log(fallos.length ? `\nFALLOS\n- ${fallos.join('\n- ')}` : '\nTodo bien');

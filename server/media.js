@@ -50,7 +50,7 @@ export function saveImage(base64, max = 5e6) {
 const MEDIOS = /[a-f0-9]{32}\.(?:jpg|png|webp)/g;
 function enUso() {
   const used = new Set();
-  for (const r of all('SELECT media t FROM contribs WHERE media IS NOT NULL UNION ALL SELECT data FROM items UNION ALL SELECT config FROM events')) for (const m of String(r.t || '').matchAll(MEDIOS)) used.add(m[0]);
+  for (const r of all('SELECT media t FROM contribs WHERE media IS NOT NULL UNION ALL SELECT data FROM items UNION ALL SELECT config FROM events UNION ALL SELECT cover FROM articulos UNION ALL SELECT body FROM articulos UNION ALL SELECT body FROM campanas')) for (const m of String(r.t || '').matchAll(MEDIOS)) used.add(m[0]);
   return used;
 }
 // Fotos que se subieron pero nunca se llegaron a guardar en ningún sitio. Se les da un margen por si el editor sigue abierto.

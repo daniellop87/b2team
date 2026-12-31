@@ -211,7 +211,7 @@ function sonidoCaja() {
   return h('fieldset', { class: 'tarjeta pila', disabled: locked() }, h('h2', {}, 'Sonido'),
     caja('music', 'Música de fondo', 'Se calla en el bingo y cuando alguien responde en voz alta.'),
     h('label', { class: 'campo' }, 'Estilo de música', h('select', { onchange: (e) => set('style', e.target.value || null) }, h('option', { value: '', selected: !c.style }, `Según el diseño (${MUSICAS[musicaDe(null, ev.config.look)].toLowerCase()})`), Object.entries(MUSICAS).map(([k, n]) => h('option', { value: k, selected: c.style === k }, n)))),
-    caja('voice', 'Presentador con voz', 'Lee las preguntas y anuncia los resultados. La voz la pone el ordenador de la pantalla.'), h('div', { class: 'fila' }, boton), nota);
+    caja('voice', 'Presentador con voz', 'Lee las preguntas y anuncia los resultados. La voz la pone el ordenador de la pantalla y en algunos suena muy robótica: escúchala antes de activarla.'), h('div', { class: 'fila' }, boton), nota);
 }
 function drawSettings() {
   const notaEquipos = h('span', { class: 'error', role: 'status' }), avisoEquipos = () => {

@@ -129,3 +129,21 @@ test('el presentador parte las frases largas sin perder palabras', async () => {
   const t = `¡Empezamos! ${'Palabra '.repeat(60).trim()}. Eran 1.665 escalones.`, r = trocea(t);
   assert.equal(r.join(' '), t); assert.ok(r.every((x) => x.length <= 141)); assert.equal(r[0], '¡Empezamos!');
 });
+
+test('libro de ventas: pagos sueltos, cuotas y devoluciones se apuntan una sola vez', async () => {
+  await alta(); const event = await evento(), pagos = () => db.all('SELECT * FROM pagos WHERE user_id=? ORDER BY created', uid);
+  await call('POST', '/api/pagar', { plan: 'fiesta', event });
+  const s = Object.assign(paga(abiertas()[0]), { amount_total: 2900, payment_intent: 'pi_1' }), aviso = { type: 'checkout.session.completed', created: 1000, data: { object: s } };
+  pay.handleHook(aviso); pay.handleHook(aviso);
+  assert.deepEqual(pagos().map((p) => [p.importe, p.devuelto]), [[2900, 0]]);
+  pay.handleHook({ type: 'charge.refunded', created: 1001, data: { object: { id: 'ch_1', payment_intent: 'pi_1', amount_refunded: 1000 } } });
+  assert.equal(pagos()[0].devuelto, 1000);
+  const m = { user_id: uid, plan: 'local' };
+  pay.handleHook({ type: 'customer.subscription.created', created: 1002, data: { object: { id: 'sub_x', status: 'active', metadata: m, items: { data: [{ price: { unit_amount: 3900, recurring: { interval: 'month' } } }] } } } });
+  const f = { type: 'invoice.paid', created: 1003, data: { object: { id: 'in_1', amount_paid: 3900, hosted_invoice_url: 'https://f', parent: { subscription_details: { metadata: m } } } } };
+  pay.handleHook(f); pay.handleHook(f);
+  assert.deepEqual(pagos().map((p) => p.importe), [2900, 3900]);
+  assert.deepEqual({ ...db.get("SELECT importe, cada FROM subs WHERE id='sub_x'") }, { importe: 3900, cada: 'month' });
+  pay.handleHook({ type: 'invoice.paid', created: 1, data: { object: { id: 'in_2', amount_paid: 100, parent: { subscription_details: { metadata: { plan: 'otra-cosa', user_id: uid } } } } } });
+  assert.equal(pagos().length, 2, 'lo de otros productos no cuenta');
+});

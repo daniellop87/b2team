@@ -6,7 +6,7 @@ const KEY = process.env.STRIPE_SECRET_KEY, HOOK = process.env.STRIPE_WEBHOOK_SEC
 const LIVE = /_live_/.test(KEY || '');
 export const paymentsOn = Boolean(KEY && HOOK);
 export const HOOK_EVENTS = ['checkout.session.completed', 'checkout.session.async_payment_succeeded', 'checkout.session.async_payment_failed', 'checkout.session.expired',
-  'customer.subscription.created', 'customer.subscription.updated', 'customer.subscription.deleted'];
+  'customer.subscription.created', 'customer.subscription.updated', 'customer.subscription.deleted', 'invoice.paid', 'charge.refunded'];
 
 export const activeSub = (userId, plan) =>
   Boolean(get(`SELECT 1 x FROM subs WHERE user_id=? AND plan=? AND status IN (${ACTIVE.map(() => '?').join(',')})`, userId, plan, ...ACTIVE));
@@ -16,10 +16,10 @@ export function capacityOf(ev) {
   return Math.max(FREE_CAPACITY, ev.capacity, sub && activeSub(ev.user_id, sub[0]) ? sub[1].capacity : 0);
 }
 
-export async function stripe(method, path, params) {
+export async function stripe(method, path, params, version) {
   const q = params && new URLSearchParams(params), read = method === 'GET';
   const r = await fetch(`https://api.stripe.com/v1/${path}${read && q ? `?${q}` : ''}`, {
-    method, headers: { authorization: `Bearer ${KEY}` }, body: read ? undefined : q, signal: AbortSignal.timeout(15000) });
+    method, headers: { authorization: `Bearer ${KEY}`, ...(version && { 'stripe-version': version }) }, body: read ? undefined : q, signal: AbortSignal.timeout(15000) });
   const body = await r.json();
   if (!r.ok) throw Object.assign(new Error(`Stripe ${path}: ${body.error?.message || r.status}`), { stripe: true, code: body.error?.code, param: body.error?.param });
   return body;
@@ -50,6 +50,8 @@ async function withCustomer(user, fn) {
   }
 }
 
+// Con un cupón del 100 % no se cobra nada, pero la compra vale igual.
+const PAGADO = ['paid', 'no_payment_required'];
 // Cierra un pago a medias. Devuelve 'libre', 'pagado' (y lo aplica, por si el aviso de Stripe no llegó) o 'pendiente'.
 async function closeOne(row) {
   const libre = () => { run('DELETE FROM checkouts WHERE id=?', row.id); return 'libre'; };
@@ -61,7 +63,7 @@ async function closeOne(row) {
   const s = await stripe('GET', `checkout/sessions/${row.id}`, { 'expand[]': 'subscription' });
   if (s.status === 'expired') return libre();
   if (s.status !== 'complete') throw new Error(`Stripe: no se puede cerrar ${row.id}`);
-  if (s.payment_status !== 'paid') return 'pendiente';
+  if (!PAGADO.includes(s.payment_status)) return 'pendiente';
   const created = Math.floor(Date.now() / 1000);
   handleHook({ type: 'checkout.session.completed', created, data: { object: s } });
   if (s.subscription?.id) handleHook({ type: 'customer.subscription.updated', created, data: { object: s.subscription } });
@@ -74,20 +76,21 @@ export async function closeCheckouts(userId, test = () => true) {
   return res.includes('pendiente') ? 'pendiente' : res.includes('pagado') ? 'pagado' : 'libre';
 }
 
-export async function checkout(user, planId, ev, base) {
+export async function checkout(user, planId, ev, base, anual = false) {
   const p = PLANS[planId], sub = p.mode === 'subscription';
   const back = ev ? `${base}/evento/${ev.id}` : `${base}/panel`;
   const meta = { user_id: user.id, plan: planId, ...(sub ? {} : { event_id: ev.id }) };
   const params = {
     mode: p.mode, success_url: `${back}?pago=ok`, cancel_url: back, locale: 'es',
     billing_address_collection: 'required', 'tax_id_collection[enabled]': 'true', 'customer_update[name]': 'auto', 'customer_update[address]': 'auto',
-    'custom_text[submit][message]': 'Al pagar pides que el servicio empiece ya. Tienes 14 días para arrepentirte mientras no hayas celebrado el evento.',
+    'custom_text[submit][message]': 'Al pagar pides que el servicio empiece ya. Tienes 14 días para arrepentirte mientras no hayas celebrado un evento con el aforo ampliado.',
     'line_items[0][quantity]': 1,
     'line_items[0][price_data][currency]': 'eur',
-    'line_items[0][price_data][unit_amount]': p.price,
+    'line_items[0][price_data][unit_amount]': anual ? p.anual : p.price,
+    allow_promotion_codes: 'true',
     'line_items[0][price_data][product_data][name]': `Haz Piña ${p.name}`,
   };
-  if (sub) params['line_items[0][price_data][recurring][interval]'] = 'month';
+  if (sub) params['line_items[0][price_data][recurring][interval]'] = anual ? 'year' : 'month';
   else params['invoice_creation[enabled]'] = 'true';
   for (const [k, v] of Object.entries(meta)) {
     params[`metadata[${k}]`] = v;
@@ -109,10 +112,12 @@ export function verify(raw, header, secret = HOOK, now = Date.now()) {
 
 // Se puede llamar varias veces con el mismo aviso sin que cambie el resultado.
 export function handleHook(event) {
+  if (event.type === 'invoice.paid') return cuota(event);
+  if (event.type === 'charge.refunded') return devolucion(event);
   const o = event.data.object, m = o.metadata || {}, plan = PLANS[m.plan], session = event.type.startsWith('checkout.session.');
   if (!plan) return; // de otro producto de la misma cuenta de Stripe
   if ((event.livemode ?? LIVE) !== LIVE) return console.warn(`Stripe: ignorado ${o.id}, es de ${LIVE ? 'prueba' : 'cobro real'}`);
-  const paid = session && o.payment_status === 'paid', alive = !session && ACTIVE.includes(o.status);
+  const paid = session && PAGADO.includes(o.payment_status), alive = !session && ACTIVE.includes(o.status);
   if (!get('SELECT 1 x FROM users WHERE id=?', m.user_id ?? '')) {
     if (paid || alive) console.error(`COBRO SIN CUENTA: ${o.id}. Míralo en Stripe y devuélvelo o cancélalo.`);
     return;
@@ -121,6 +126,7 @@ export function handleHook(event) {
   if (session) {
     if (paid && plan.mode === 'payment' && !run('UPDATE events SET capacity=MAX(capacity, ?) WHERE id=? AND user_id=?', plan.capacity, m.event_id ?? '', m.user_id).changes)
       console.error(`COBRO SIN EVENTO: ${o.id}. Míralo en Stripe y devuélvelo.`);
+    if (paid && plan.mode === 'payment') apunta({ id: o.id, user: m.user_id, plan: m.plan, evento: m.event_id, importe: o.amount_total ?? 0, intent: idDe(o.payment_intent), created: event.created });
     // Una suscripción pagada sigue anotada hasta que llega su propio aviso, para que no se compre otra entretanto.
     if ((paid && plan.mode === 'payment') || /(expired|failed)$/.test(event.type)) run('DELETE FROM checkouts WHERE id=?', o.id);
   } else if (event.type === 'customer.subscription.created') {
@@ -131,5 +137,43 @@ export function handleHook(event) {
          ON CONFLICT (id) DO UPDATE SET status=excluded.status, updated=excluded.updated WHERE excluded.updated >= subs.updated`,
       o.id, m.user_id, m.plan, o.status, event.created);
   }
+  const precio = !session && o.items?.data?.[0]?.price;
+  if (precio) run('UPDATE subs SET importe=?, cada=?, creada=COALESCE(creada, ?) WHERE id=?', precio.unit_amount, precio.recurring?.interval ?? 'month', o.start_date ?? o.created ?? event.created, o.id);
   if (alive) run('DELETE FROM checkouts WHERE user_id=? AND plan=?', m.user_id, m.plan);
 }
+
+// ---------- libro de ventas: lo que enseña el panel de administración. Las facturas las guarda Stripe ----------
+const idDe = (x) => (typeof x === 'string' ? x : x?.id) || null;
+const apunta = (p) => run('INSERT INTO pagos (id, user_id, plan, event_id, importe, intent, factura, created) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (id) DO NOTHING',
+  p.id, p.user, p.plan, p.evento ?? null, p.importe, p.intent ?? null, p.factura ?? null, p.created * 1000);
+function cuota(event) {
+  const f = event.data.object, sub = f.parent?.subscription_details || f.subscription_details, m = sub?.metadata || f.lines?.data?.[0]?.metadata || {};
+  // Las facturas de los pagos sueltos ya están apuntadas al confirmarse el pago.
+  if (!sub && !f.subscription) return;
+  if ((event.livemode ?? LIVE) !== LIVE || !PLANS[m.plan] || !f.amount_paid || !get('SELECT 1 x FROM users WHERE id=?', m.user_id ?? '')) return;
+  apunta({ id: f.id, user: m.user_id, plan: m.plan, importe: f.amount_paid, intent: idDe(f.payment_intent), factura: f.hosted_invoice_url, created: event.created });
+}
+const devuelve = (campo, valor, importe) => valor && run(`UPDATE pagos SET devuelto=MAX(devuelto, ?) WHERE ${campo}=?`, importe, valor).changes > 0;
+function devolucion(event) {
+  const c = event.data.object, pi = idDe(c.payment_intent);
+  if ((event.livemode ?? LIVE) !== LIVE) return;
+  if (devuelve('intent', pi, c.amount_refunded) || devuelve('id', idDe(c.invoice), c.amount_refunded) || !paymentsOn || !pi) return;
+  // En las cuotas, las versiones nuevas de Stripe no dicen en el aviso de qué factura son: se pregunta.
+  return stripe('GET', 'invoice_payments', { 'payment[type]': 'payment_intent', 'payment[payment_intent]': pi })
+    .then((r) => { if (!devuelve('id', idDe(r.data?.[0]?.invoice), c.amount_refunded)) console.warn(`Stripe: devolución ${c.id} de otro producto`); })
+    .catch((e) => console.error(`DEVOLUCIÓN SIN APUNTAR: ${c.id}. ${e.message}`));
+}
+
+// ---------- cupones: viven en Stripe, que los comprueba al pagar ----------
+const V = '2024-06-20';
+export async function cupones() {
+  const r = await stripe('GET', 'promotion_codes', { limit: 100 }, V);
+  return r.data.map((c) => ({ id: c.id, code: c.code, activo: c.active, usos: c.times_redeemed, max: c.max_redemptions, caduca: c.expires_at && c.expires_at * 1000,
+    porciento: c.coupon.percent_off, importe: c.coupon.amount_off, dura: c.coupon.duration, meses: c.coupon.duration_in_months }));
+}
+export async function creaCupon({ code, porciento, importe, dura, meses, max, caduca }) {
+  const c = await stripe('POST', 'coupons', { name: code, duration: dura, ...(porciento ? { percent_off: porciento } : { amount_off: importe, currency: 'eur' }), ...(dura === 'repeating' && { duration_in_months: meses }) }, V);
+  await stripe('POST', 'promotion_codes', { coupon: c.id, code, ...(max && { max_redemptions: max }), ...(caduca && { expires_at: Math.floor(caduca / 1000) }) }, V);
+}
+export const activaCupon = (id, activo) => stripe('POST', `promotion_codes/${id}`, { active: String(activo) }, V);
+export const cancelaSub = (id, ya) => (ya ? stripe('DELETE', `subscriptions/${id}`) : stripe('POST', `subscriptions/${id}`, { cancel_at_period_end: 'true' }));

@@ -17,16 +17,16 @@ export async function checkPassword(p, stored) {
   return timingSafeEqual(await kdf(p, salt, 64), hash) && Boolean(stored);
 }
 
-export function startSession(res, userId, secure) {
+export function startSession(res, userId, secure, dias = DAYS) {
   const token = randomBytes(32).toString('hex');
   run('DELETE FROM auth_sessions WHERE expires<?', Date.now());
-  run('INSERT INTO auth_sessions VALUES (?,?,?)', sha(token), userId, Date.now() + DAYS * 864e5);
-  res.cookie('sid', token, { httpOnly: true, sameSite: 'lax', secure, maxAge: DAYS * 864e5 });
+  run('INSERT INTO auth_sessions VALUES (?,?,?)', sha(token), userId, Date.now() + dias * 864e5);
+  res.cookie('sid', token, { httpOnly: true, sameSite: 'lax', secure, maxAge: dias * 864e5 });
 }
 const readSid = (req) => /(?:^|;\s*)sid=([a-f0-9]{64})/.exec(req.headers.cookie || '')?.[1];
 export function userOf(req) {
   const sid = readSid(req);
-  return (sid && get('SELECT u.* FROM auth_sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires>?', sha(sid), Date.now())) || null;
+  return (sid && get('SELECT u.* FROM auth_sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires>? AND u.suspendido IS NULL', sha(sid), Date.now())) || null;
 }
 export function endSession(req, res) {
   const sid = readSid(req);

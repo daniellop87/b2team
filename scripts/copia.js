@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, MEDIA_DIR } from '../server/db.js';
+import { guarda } from '../server/ajustes.js';
 
 const [dir, keep = '14'] = process.argv.slice(2);
 if (!dir) { console.error('Di en qué carpeta: npm run copia -- /ruta/copias'); process.exit(1); }
@@ -23,4 +24,5 @@ try {
 }
 const n = Number(keep);
 if (n > 0) nuestras(/^haz-pina-\d{4}(-\d{2}){5}$/).slice(0, -n).forEach(quita);
+guarda('copia', Date.now());
 console.log(`Copia hecha en ${fin}`);

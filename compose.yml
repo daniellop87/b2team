@@ -1,7 +1,11 @@
 # La aplicación y Caddy, que pone el certificado HTTPS solo.
 services:
   app:
-    build: .
+    image: haz-pina:actual
+    build:
+      context: .
+      args:
+        VERSION: ${VERSION:-}
     restart: unless-stopped
     env_file: ajustes.txt
     environment:

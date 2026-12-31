@@ -2,26 +2,41 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pipeline, Readable } from 'node:stream';
+import { format } from 'node:util';
 import express from 'express';
 import QRCode from 'qrcode';
 import { WebSocketServer } from 'ws';
 import { all, asegura, get, id, MEDIA_DIR, roomCode, run, tx } from './db.js';
 import { checkPassword, claveIp, endSession, hashPassword, limiter, newReset, setPassword, startSession, useReset, userOf } from './auth.js';
 import { correoClave, correoOn } from './correo.js';
-import { esc, LEGAL, legalOk, paginaLegal } from './legal.js';
+import { esc, LEGAL, legalOk, paginaLegal, titular } from './legal.js';
 import { cleanAvatar, cleanConfig, cleanItem, issue, str } from './items.js';
 import { MARCA, TIPOS } from '../public/js/catalogo.js';
 import { adaptados, comprimido, pagina } from './estaticos.js';
 import { zip } from './zip.js';
-import { dropRoom, freshState, getRoom } from './live.js';
+import { dropRoom, enJuego, freshState, getRoom } from './live.js';
 import { MEDIA_RE, releaseMedia, saveImage, sweepMedia } from './media.js';
 import { activeSub, capacityOf, checkout, closeCheckouts, enCola, handleHook, paymentsOn, portal, verify } from './pay.js';
-import { ACTIVE, FREE_CAPACITY, PLANS } from './plans.js';
+import { enVenta, FREE_CAPACITY, PLANS } from './plans.js';
+import { montarAdmin, totpVale } from './admin.js';
+import { web } from './ajustes.js';
+import { abre, apunta, arranca, bienvenida, confirma, cuenta, daBaja, estadoContacto, origenDe, responde, suma, vuelca } from './marketing.js';
+import { hayActivas, mensajePagina, montarWeb, olvida, siembra } from './web.js';
 import { PACKS, template } from './templates.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PUBLIC = path.join(ROOT, 'public');
 const MAX_CONTRIBS = 500;
+// Los fallos se ven también en el panel de administración.
+const aLaConsola = console.error;
+let apuntando = false;
+console.error = (...x) => {
+  aLaConsola(...x);
+  if (apuntando) return;
+  apuntando = true;
+  try { run('INSERT INTO avisos (created, texto) VALUES (?,?)', Date.now(), format(...x).slice(0, 1500)); run('DELETE FROM avisos WHERE id <= (SELECT MAX(id) - 500 FROM avisos)'); } catch { /* la base no responde: queda en la consola */ }
+  apuntando = false;
+};
 const app = express();
 app.disable('x-powered-by');
 if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
@@ -50,7 +65,9 @@ app.use((req, res, next) => {
   next();
 });
 
-app.get('/salud', (_req, res) => { get('SELECT 1 x'); res.json({ ok: true }); });
+app.get('/salud', (_req, res) => { get('SELECT 1 x'); res.json({ ok: true, version: process.env.VERSION || undefined }); });
+// Solo desde el propio servidor: lo pregunta el actualizador antes de reiniciar.
+app.get('/ocupado', (req, res) => (/^(::1|(::ffff:)?127\.0\.0\.1)$/.test(req.socket.remoteAddress || '') && !req.headers['x-forwarded-for'] ? res.json({ salas: enJuego().length }) : fail(404, 'Esta página no existe')));
 
 // Stripe firma el cuerpo tal cual llega: va antes del parser JSON.
 app.post('/api/stripe', express.raw({ type: '*/*', limit: '1mb' }), (req, res) => {
@@ -63,9 +80,9 @@ app.post('/api/stripe', express.raw({ type: '*/*', limit: '1mb' }), (req, res) =
 app.use('/api', (req, _res, next) => { if (req.method !== 'GET' && !sameOrigin(req)) fail(403, 'Origen no permitido'); next(); });
 // Solo las fotos pueden pesar, y antes de leerlas se mira si quien las manda puede hacerlo.
 const contribLimit = limiter(400, 10 * 60e3), json = express.json({ limit: '1mb' }), jsonFoto = express.json({ limit: '7mb' });
-const byToken = (t) => get('SELECT * FROM events WHERE contrib_token=?', String(t)) || fail(404, 'Este enlace ya no funciona. Pide uno nuevo a quien organiza.');
+const byToken = (t) => get('SELECT e.* FROM events e JOIN users u ON u.id=e.user_id WHERE e.contrib_token=? AND u.suspendido IS NULL', String(t)) || fail(404, 'Este enlace ya no funciona. Pide uno nuevo a quien organiza.');
 app.use('/api', (req, res, next) => {
-  const [, foto, token] = /^\/(?:(eventos\/[^/]+\/foto)|aportar\/([^/]+))$/.exec(req.path) || [];
+  const [, foto, token] = /^\/(?:(eventos\/[^/]+\/foto|admin\/foto)|aportar\/([^/]+))$/.exec(req.path) || [];
   if (req.method !== 'POST' || !(foto || token)) return json(req, res, next);
   if (foto && !userOf(req)) fail(401, 'Entra con tu cuenta');
   if (token) { if (!contribLimit(ipDe(req))) fail(429, 'Demasiados envíos seguidos. Prueba en unos minutos.'); byToken(token); }
@@ -83,19 +100,25 @@ const owned = (req, _res, next) => {
 // ---------- cuentas ----------
 const loginLimit = limiter(20, 15 * 60e3), loginIp = limiter(150, 15 * 60e3), subeLimit = limiter(400e6, 24 * 60 * 60e3), creaLimit = limiter(100, 60 * 60e3), signupLimit = limiter(20, 60 * 60e3), resetLimit = limiter(10, 60 * 60e3), resetMail = limiter(3, 60 * 60e3);
 const goodPass = (p) => { const pass = String(p || ''); return pass.length < 8 || pass.length > 200 ? fail(400, 'La contraseña necesita al menos 8 caracteres') : pass; };
-const pubUser = (u) => ({ name: u.name, email: u.email, billing: Boolean(u.stripe_customer) && paymentsOn,
+const CORREO = /^[^\s@,;<>"()]+@[^\s@,;<>"()]+\.[^\s@,;<>"()]+$/;
+// La sesión de administración dura un día: da acceso a los datos de todos.
+const entra = (req, res, u) => startSession(res, u.id, req.secure, u.rol === 'admin' ? 1 : undefined);
+const pubUser = (u) => ({ name: u.name, email: u.email, ...(u.rol === 'admin' && { admin: true, totp: Boolean(u.totp) }), billing: Boolean(u.stripe_customer) && paymentsOn,
   subs: Object.keys(PLANS).filter((p) => PLANS[p].mode === 'subscription' && activeSub(u.id, p)) });
 
 app.post('/api/registro', async (req, res) => {
   if (!signupLimit(ipDe(req))) fail(429, 'Demasiados intentos. Prueba dentro de un rato.');
   const email = str(req.body.email, 200).toLowerCase(), name = str(req.body.name, 80), pass = goodPass(req.body.password);
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail(400, 'Revisa el correo');
+  if (!CORREO.test(email)) fail(400, 'Revisa el correo');
+  if (!web().altas) fail(403, 'Ahora mismo no se pueden crear cuentas nuevas. Prueba más adelante o escríbenos.');
   if (!name) fail(400, 'Escribe un nombre');
   if (req.body.terms !== true) fail(400, 'Acepta las condiciones para crear la cuenta');
   const hash = await hashPassword(pass);
   if (get('SELECT 1 x FROM users WHERE email=?', email)) fail(409, 'Ya hay una cuenta con ese correo. Entra con ella.');
   const uid = id();
-  run('INSERT INTO users (id, email, name, pass, created, terms) VALUES (?,?,?,?,?,?)', uid, email, name, hash, Date.now(), Date.now());
+  run('INSERT INTO users (id, email, name, pass, created, terms, origen) VALUES (?,?,?,?,?,?,?)', uid, email, name, hash, Date.now(), Date.now(), enApp(req) ? 'aplicación' : origenDe(req));
+  bienvenida(email, name);
+  if (req.body.noticias === true) apunta(email, 'registro');
   startSession(res, uid, req.secure);
   asegura();
   res.json({ ok: true });
@@ -105,7 +128,9 @@ app.post('/api/entrar', async (req, res) => {
   if (!loginIp(ipDe(req)) || !loginLimit(`${ipDe(req)}|${email}`)) fail(429, 'Demasiados intentos. Prueba dentro de un rato.');
   const u = get('SELECT * FROM users WHERE email=?', email);
   if (!(await checkPassword(String(req.body.password || '').slice(0, 200), u?.pass))) fail(401, 'El correo o la contraseña no coinciden');
-  startSession(res, u.id, req.secure);
+  if (u.suspendido) fail(403, 'Esta cuenta está suspendida. Escríbenos si crees que es un error.');
+  if (u.totp && !totpVale(u.id, u.totp, req.body.codigo)) { if (req.body.codigo) fail(401, 'Ese código no vale. Escribe el que sale ahora en tu aplicación.'); return res.json({ pide: 'codigo' }); }
+  entra(req, res, u);
   res.json({ ok: true });
 });
 app.post('/api/olvido', (req, res) => {
@@ -120,8 +145,11 @@ app.post('/api/clave', async (req, res) => {
   if (!resetLimit(ipDe(req))) fail(429, 'Demasiados intentos. Prueba dentro de un rato.');
   const pass = goodPass(req.body.password), uid = useReset(req.body.token) || fail(400, 'Ese enlace ha caducado o ya se ha usado. Pide otro.');
   await setPassword(uid, pass);
-  startSession(res, uid, req.secure);
+  const u = get('SELECT * FROM users WHERE id=?', uid);
   asegura();
+  // El enlace del correo no se salta el segundo paso ni una suspensión.
+  if (u.totp || u.suspendido) return res.json({ entrar: true });
+  entra(req, res, u);
   res.json({ ok: true });
 });
 // Antes de borrar algo que se puede estar pagando en otra pestaña, se cierra ese pago.
@@ -138,22 +166,61 @@ app.post('/api/cuenta/clave', auth, async (req, res) => {
   const nueva = goodPass(req.body.nueva);
   await confirmPass(req);
   await setPassword(req.user.id, nueva);
-  startSession(res, req.user.id, req.secure);
+  entra(req, res, req.user);
   asegura();
   res.json({ ok: true });
 });
+// La usa quien borra su cuenta y también el panel de administración.
+const borraCuenta = async (u) => {
+  await sinPagosAMedias(u.id);
+  // Las de Stripe se seguirían cobrando sin cuenta desde la que cancelarlas.
+  if (hayActivas(u.id)) fail(409, 'Antes hay que cancelar la suscripción, para que no se siga cobrando. La cuenta se podrá borrar cuando termine el periodo pagado.');
+  for (const ev of all('SELECT * FROM events WHERE user_id=?', u.id)) deleteEvent(ev);
+  tx(() => { for (const [t, c] of [['envios', 'email'], ['contactos', 'email'], ['mensajes', 'email']]) run(`DELETE FROM ${t} WHERE ${c}=?`, u.email); run('DELETE FROM users WHERE id=?', u.id); });
+};
 app.post('/api/cuenta/borrar', auth, async (req, res) => {
   await confirmPass(req);
-  await sinPagosAMedias(req.user.id);
-  // Las de Stripe se seguirían cobrando sin cuenta desde la que cancelarlas.
-  if (get(`SELECT 1 x FROM subs WHERE user_id=? AND id NOT LIKE 'manual_%' AND status IN (${ACTIVE.map(() => '?').join(',')})`, req.user.id, ...ACTIVE)) fail(409, 'Cancela antes tu suscripción desde el panel, para que no se te siga cobrando. Podrás borrar la cuenta cuando termine el mes pagado.');
-  for (const ev of all('SELECT * FROM events WHERE user_id=?', req.user.id)) deleteEvent(ev);
-  run('DELETE FROM users WHERE id=?', req.user.id);
+  if (req.user.rol === 'admin') fail(409, 'Es una cuenta de administración. Quítale antes ese papel desde el servidor.');
+  await borraCuenta(req.user);
   res.clearCookie('sid').json({ ok: true });
 });
+app.post('/api/cuenta/noticias', auth, (req, res) => { if (req.body.si === true) apunta(req.user.email, 'cuenta'); else daBaja(req.user.email); asegura(); res.json({ noticias: estadoContacto(req.user.email) }); });
+app.post('/api/opinion', auth, (req, res) => {
+  const ev = get('SELECT kind FROM events WHERE user_id=? AND terminado IS NOT NULL ORDER BY terminado DESC', req.user.id) || fail(409, 'Podrás opinar cuando hayas terminado un evento');
+  const body = str(req.body.body, 600), firma = str(req.body.firma, 60), nota = Number(req.body.nota);
+  if (body.length < 10 || !firma || !Number.isInteger(nota) || nota < 1 || nota > 5) fail(400, 'Pon una nota, tu opinión y cómo quieres firmar');
+  run("INSERT INTO opiniones (id, user_id, kind, firma, body, nota, created) VALUES (?,?,?,?,?,?,?) ON CONFLICT (user_id) DO UPDATE SET kind=excluded.kind, firma=excluded.firma, body=excluded.body, nota=excluded.nota, status='pendiente', created=excluded.created", id(), req.user.id, ev.kind, firma, body, nota, Date.now());
+  olvida(); res.json({ ok: true });
+});
+
+// ---------- contacto y boletín ----------
+const escribeLimit = limiter(8, 60 * 60e3), boletinLimit = limiter(10, 60 * 60e3);
+// Un aviso como mucho cada hora, para enterarse sin tener el panel abierto.
+const avisoLimit = limiter(1, 60 * 60e3);
+const avisaContacto = () => { if (titular.correo && correoOn && avisoLimit('x')) responde(titular.correo, { subject: 'Mensajes nuevos en Haz Piña', body: 'Alguien ha escrito desde la web.\n\n**[Verlo en el panel](/admin#mensajes)**' }); };
+const ASUNTOS = ['duda', 'grande', 'ayuda', 'factura', 'denuncia'];
+app.post('/api/contacto', (req, res) => {
+  const b = req.body, email = str(b.email, 200).toLowerCase(), name = str(b.name, 80), body = String(b.body || '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim().slice(0, 4000);
+  if (b.web) return res.json({ ok: true }); // campo trampa: solo lo rellenan los robots
+  if (!escribeLimit(ipDe(req))) fail(429, 'Has mandado varios mensajes seguidos. Prueba dentro de un rato.');
+  if (!name || !CORREO.test(email) || body.length < 5) fail(400, 'Rellena tu nombre, tu correo y el mensaje');
+  run('INSERT INTO mensajes (id, tipo, name, email, body, created) VALUES (?,?,?,?,?,?)', id(), ASUNTOS.includes(b.tipo) ? b.tipo : 'duda', name, email, body, Date.now());
+  avisaContacto(); res.json({ ok: true });
+});
+app.post('/api/boletin', (req, res) => {
+  if (req.body.web) return res.json({ ok: true });
+  if (!correoOn) fail(503, 'Ahora mismo no podemos apuntarte. Prueba más adelante.');
+  if (!boletinLimit(ipDe(req))) fail(429, 'Demasiados intentos. Prueba dentro de un rato.');
+  const email = str(req.body.email, 200).toLowerCase();
+  if (!CORREO.test(email)) fail(400, 'Revisa el correo');
+  apunta(email, 'web'); res.json({ ok: true });
+});
+const conToken = (uso, req) => abre(uso, req.body.token) || fail(400, 'Este enlace no es válido. Copia la dirección completa del correo.');
+app.post('/api/boletin/confirmar', (req, res) => { if (!confirma(conToken('boletin', req))) fail(410, 'Este enlace ha caducado. Vuelve a apuntarte desde la web.'); asegura(); res.json({ ok: true }); });
+app.post('/api/boletin/baja', (req, res) => { daBaja(conToken('baja', req)); asegura(); res.json({ ok: true }); });
 app.post('/api/salir', (req, res) => { endSession(req, res); res.json({ ok: true }); });
-app.get('/api/yo', auth, (req, res) => { const u = pubUser(req.user); res.json({ ...u, billing: u.billing && !enApp(req) }); });
-app.get('/api/planes', (req, res) => res.json({ plans: enApp(req) ? {} : PLANS, free: FREE_CAPACITY, paymentsOn: paymentsOn && !enApp(req), correoOn, enApp: enApp(req) }));
+app.get('/api/yo', auth, (req, res) => { const u = pubUser(req.user); res.json({ ...u, billing: u.billing && !enApp(req), noticias: estadoContacto(req.user.email), opina: Boolean(get('SELECT 1 x FROM events WHERE user_id=? AND terminado IS NOT NULL', req.user.id)) && !get('SELECT 1 x FROM opiniones WHERE user_id=?', req.user.id) }); });
+app.get('/api/planes', (req, res) => res.json({ plans: enApp(req) ? {} : enVenta(), free: FREE_CAPACITY, paymentsOn: paymentsOn && !enApp(req), correoOn, enApp: enApp(req) }));
 
 // ---------- eventos ----------
 const itemsOf = (evId) => all('SELECT * FROM items WHERE event_id=? ORDER BY pos', evId).map((i) => ({ id: i.id, type: i.type, data: JSON.parse(i.data) }));
@@ -254,7 +321,8 @@ app.patch('/api/eventos/:id/aportaciones/:cid', auth, owned, (req, res) => {
 app.post('/api/pagar', auth, async (req, res) => {
   if (enApp(req)) fail(403, 'Desde la aplicación no se puede comprar');
   if (!paymentsOn) fail(503, 'El pago en línea todavía no está activado');
-  const plan = Object.hasOwn(PLANS, req.body.plan) ? PLANS[req.body.plan] : fail(400, 'Ese plan no existe');
+  const plan = Object.hasOwn(enVenta(), req.body.plan) ? PLANS[req.body.plan] : fail(400, 'Ese plan no existe');
+  const anual = req.body.anual === true && plan.anual > 0;
   const ev = req.body.event ? get('SELECT * FROM events WHERE id=? AND user_id=?', String(req.body.event), req.user.id) : null;
   if (plan.mode === 'payment' && !ev) fail(400, 'Elige para qué evento es');
   const url = await enCola(req.user.id, async () => {
@@ -263,7 +331,7 @@ app.post('/api/pagar', auth, async (req, res) => {
     if (r === 'pagado') fail(409, 'Ese pago ya está hecho. Recarga la página.');
     if (plan.mode === 'payment' && (get('SELECT capacity FROM events WHERE id=?', ev.id)?.capacity ?? Infinity) >= plan.capacity) fail(409, 'Este evento ya tiene ese plan');
     if (plan.mode === 'subscription' && activeSub(req.user.id, req.body.plan)) fail(409, 'Ya tienes esa suscripción');
-    return checkout(req.user, req.body.plan, plan.mode === 'payment' ? ev : null, baseUrl(req));
+    return checkout(req.user, req.body.plan, plan.mode === 'payment' ? ev : null, baseUrl(req), anual);
   });
   res.json({ url });
 });
@@ -277,7 +345,7 @@ app.post('/api/facturacion', auth, async (req, res) => {
 const lookLimit = limiter(5000, 10 * 60e3), joinLimit = limiter(3000, 10 * 60e3), wsLimit = limiter(2000, 30e3);
 const MAX_ENVIOS = 40, envioLimit = limiter(MAX_ENVIOS, 24 * 60 * 60e3), pesoLimit = limiter(1.5e9, 24 * 60 * 60e3);
 const sinSaludo = new Map(); // conexiones abiertas por cada red que aún no han dicho quiénes son
-const byCode = (c) => get('SELECT * FROM events WHERE code=?', str(c, 10).toUpperCase());
+const byCode = (c) => get('SELECT e.* FROM events e JOIN users u ON u.id=e.user_id WHERE e.code=? AND u.suspendido IS NULL', str(c, 10).toUpperCase());
 
 app.get('/api/sala/:code', (req, res) => {
   if (!lookLimit(ipDe(req))) fail(429, 'Demasiados intentos. Prueba en unos minutos.');
@@ -295,7 +363,7 @@ app.post('/api/sala/:code/unirse', (req, res) => {
   if (room.players.size >= capacityOf(ev)) fail(409, 'La sala está llena. Avisa a quien organiza.');
   const p = { id: id(), event_id: ev.id, token: id(24), name, team: teams.length ? req.body.team : null, score: 0, streak: 0, avatar: cleanAvatar(req.body.avatar), joined: Date.now() };
   run('INSERT INTO players (id, event_id, token, name, team, avatar, joined) VALUES (?,?,?,?,?,?,?)', p.id, p.event_id, p.token, p.name, p.team, JSON.stringify(p.avatar), p.joined);
-  room.addPlayer(p);
+  room.addPlayer(p); suma('jugadores');
   res.json({ token: p.token });
 });
 
@@ -330,18 +398,25 @@ for (const pkg of ['@fontsource-variable/archivo', '@fontsource-variable/bodoni-
   app.use('/fuentes', express.static(path.join(ROOT, 'node_modules', pkg, 'files'), { immutable: true, maxAge: '365d' }));
 app.get('/js/jsqr.js', comprimido(fs.readFileSync(path.join(ROOT, 'node_modules/jsqr/dist/jsQR.js')), 'text/javascript', 'public, max-age=2592000'));
 app.use(adaptados(PUBLIC));
-app.use(express.static(PUBLIC, { index: false }));
+app.use(express.static(PUBLIC, { index: false, redirect: false }));
 // Con esto, los enlaces y los QR se abren en la aplicación de quien la tenga instalada.
 const { ANDROID_SHA256 = '', APPLE_EQUIPO = '' } = process.env, APP_ID = 'com.hazpina.app', ENLACES = ['/j/*', '/pantalla/*', '/aportar/*', '/entrar', '/app'];
 app.get('/.well-known/assetlinks.json', (_req, res) => res.json(ANDROID_SHA256 ? [{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: APP_ID, sha256_cert_fingerprints: ANDROID_SHA256.split(',').map((x) => x.trim()) } }] : []));
 app.get('/.well-known/apple-app-site-association', (_req, res) => res.json({ applinks: { details: APPLE_EQUIPO ? [{ appIDs: [`${APPLE_EQUIPO}.${APP_ID}`], components: ENLACES.map((p) => ({ '/': p })) }] : [] } }));
 const page = (file) => comprimido(pagina(PUBLIC, file), 'text/html');
-const portada = pagina(PUBLIC, 'index.html');
-app.get('/', (req, res) => (enApp(req) ? res.redirect('/app') : res.type('html').send(portada.replaceAll('__BASE__', esc(baseUrl(req))))));
-app.get('/robots.txt', (_req, res) => res.type('text').send('User-agent: *\nAllow: /$\nAllow: /legal/\nAllow: /css/\nAllow: /js/\nAllow: /fuentes/\nAllow: /og.png\nAllow: /iconos/\nAllow: /app.webmanifest\nDisallow: /\n'));
+montarAdmin(app, { auth, fail, confirmPass, borraCuenta, baseUrl, borraEvento: async (ev) => { await sinPagosAMedias(ev.user_id, (c) => c.event_id === ev.id); deleteEvent(ev); } });
+montarWeb(app, { baseUrl, enApp, cuenta, fail });
+// Los enlaces de los correos abren una página con un botón: algunos antivirus visitan los enlaces solos.
+const boton = (accion, token, texto, bien) => `<form data-accion="${accion}" data-token="${esc(token)}" data-bien="${bien}"><button class="btn fuerte">${texto}</button><p class="dicho" role="status"></p></form>`;
+app.get('/boletin/:token', (req, res) => res.set('Cache-Control', 'no-store').send(mensajePagina(baseUrl(req), 'Confirma que quieres recibir nuestros correos', 'Ideas para tus eventos y novedades, de vez en cuando.', boton('/api/boletin/confirmar', req.params.token, 'Sí, apúntame', 'Listo. Ya estás en la lista.'))));
+app.get('/baja/:token', (req, res) => res.set('Cache-Control', 'no-store').send(mensajePagina(baseUrl(req), 'Dejar de recibir correos', 'No te mandaremos más novedades ni ideas. Seguirás recibiendo lo imprescindible de tu cuenta, si la tienes.', boton('/api/boletin/baja', req.params.token, 'Darme de baja', 'Hecho. No recibirás más.'))));
+// El botón «Cancelar suscripción» que ponen Gmail y otros llama aquí directamente.
+app.post('/baja/:token', (req, res) => { const email = abre('baja', req.params.token); if (!email) fail(400, 'Este enlace no es válido'); daBaja(email); res.end(); });
+app.get('/robots.txt', (req, res) => res.type('text').send(`User-agent: *\n${['admin', 'api', 'panel', 'cuenta', 'evento', 'directo', 'pantalla', 'j', 'aportar', 'cartel', 'boletin', 'baja', 'qr'].map((x) => `Disallow: /${x}/`).join('\n')}\nDisallow: /panel$\nDisallow: /cuenta$\nDisallow: /admin$\n\nSitemap: ${baseUrl(req)}/sitemap.xml\n`));
+app.get('/admin', (req, res, next) => { const u = userOf(req); if (!u) return res.redirect('/entrar?volver=/admin'); return u.rol === 'admin' ? next() : fail(404, 'Esta página no existe'); });
 app.get('/legal/:doc', (req, res) => (Object.hasOwn(LEGAL, req.params.doc) ? res.type('html').send(paginaLegal(req.params.doc, enApp(req))) : fail(404, 'Esta página no existe')));
 for (const [route, file] of [['/app', 'app'], ['/entrar', 'entrar'], ['/panel', 'panel'], ['/cuenta', 'cuenta'], ['/evento/:id', 'evento'], ['/directo/:id', 'directo'],
-  ['/pantalla/:code', 'pantalla'], ['/j/:code', 'jugar'], ['/aportar/:token', 'aportar'], ['/cartel/:id', 'cartel']]) app.get(route, page(`${file}.html`));
+  ['/pantalla/:code', 'pantalla'], ['/j/:code', 'jugar'], ['/aportar/:token', 'aportar'], ['/cartel/:id', 'cartel'], ['/admin', 'admin']]) app.get(route, page(`${file}.html`));
 
 app.use((req) => fail(404, 'Esta página no existe'));
 app.use((err, req, res, _next) => {
@@ -422,6 +497,7 @@ function connect(ws, req) {
 }
 setInterval(() => { for (const ws of wss.clients) { if (ws.callado > CALLADO) ws.terminate(); else if (ws.vigente && !ws.vigente()) ws.close(1012, 'sesión cerrada'); else late(ws); } }, LATIDO).unref();
 
+siembra(); arranca();
 sweepMedia();
 setInterval(() => { try { sweepMedia(); } catch (e) { console.error(e); } }, 6 * 3600e3).unref();
 
@@ -431,6 +507,7 @@ if (!legalOk) console.warn('Aviso: faltan datos del titular en los textos legale
 
 // Al actualizar, el servidor se para con aviso: los móviles se reconectan solos y la partida sigue donde estaba.
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => {
+  vuelca();
   for (const ws of wss.clients) ws.close(1012, 'reinicio');
   server.close(); server.closeAllConnections();
   setTimeout(() => process.exit(0), 300);

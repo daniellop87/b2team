@@ -57,12 +57,13 @@ function cadena(dir, f, ya = new Set()) {
   for (const m of fs.readFileSync(path.join(dir, 'js', f), 'utf8').matchAll(/^(?:import|export)\b[^;]*?from '\.\/([\w-]+\.js)'/gm)) cadena(dir, m[1], ya);
   return ya;
 }
-export function pagina(dir, file) {
+const cadenas = new Map(), precarga = (dir, f) => { if (!cadenas.has(f)) cadenas.set(f, [...cadena(dir, f)].slice(1).map((x) => `<link rel="modulepreload" href="/js/${x}">\n`).join('')); return cadenas.get(f); };
+export function vestida(dir, html) {
   const v = version(dir);
-  return fs.readFileSync(path.join(dir, file), 'utf8')
-    .replace(/<script type="module" src="\/js\/([\w-]+\.js)"><\/script>/, (t, f) => [...cadena(dir, f)].slice(1).map((x) => `<link rel="modulepreload" href="/js/${x}">\n`).join('') + t)
+  return html.replace(/<script type="module" src="\/js\/([\w-]+\.js)"><\/script>/, (t, f) => precarga(dir, f) + t)
     .replace(/((?:src|href)="\/(?:js|css)\/[\w-]+\.(?:js|css))"/g, `$1?v=${v}"`);
 }
+export const pagina = (dir, file) => vestida(dir, fs.readFileSync(path.join(dir, file), 'utf8'));
 
 export function adaptados(dir) {
   const m = new Map(), v = version(dir);

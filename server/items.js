@@ -58,7 +58,7 @@ export function cleanLook(raw, kind) {
   };
 }
 export const cleanSound = (raw) => ({
-  music: raw?.music !== false, voice: raw?.voice !== false, volume: int(raw?.volume ?? 7, 0, 10, 7),
+  music: raw?.music !== false, voice: raw?.voice === true, volume: int(raw?.volume ?? 7, 0, 10, 7),
   style: Object.hasOwn(MUSICAS, raw?.style || '') ? raw.style : null, // null: la que toque por el estilo del evento
 });
 export const cleanConfig = (raw, kind) => ({

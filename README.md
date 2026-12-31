@@ -20,6 +20,8 @@ Para abrirlo al público y cobrar, sigue [PUBLICAR.md](PUBLICAR.md).
 | Ruta | Quién la usa |
 | --- | --- |
 | `/` | Web pública, precios y entrada con código |
+| `/precios`, `/para/:tipo`, `/blog`, `/contacto` | Resto de la web pública. La escribe el servidor (`server/web.js`) |
+| `/admin` | Panel de administración: clientes, ventas, precios, blog, campañas, mensajes y sistema |
 | `/panel` | Eventos y suscripciones de quien organiza |
 | `/cuenta` | Cambiar la contraseña y borrar la cuenta |
 | `/legal/:texto` | Aviso legal, privacidad, cookies y condiciones (`server/legal.js`) |
@@ -48,13 +50,13 @@ Con equipos, la puntuación es la media de sus miembros.
 
 Cada evento tiene estilo, color principal, logotipo y mensaje de bienvenida, y se aplican a la pantalla, los móviles, el cartel y la página de aportaciones. Los estilos y los tipos de evento están en `public/js/catalogo.js`; para añadir uno basta con otra entrada en `TEMAS`. Los tests comprueban que se lea bien.
 
-La pantalla grande, la vista previa del editor y la demostración de la portada son el mismo componente (`public/js/escena.js`).
+La pantalla grande, la vista previa del editor y las escenas de la web son el mismo componente (`public/js/escena.js`).
 
 ## Sonido
 
 La pantalla genera su propia música con Web Audio (`public/js/sonido.js`): cuatro estilos, con capas distintas para la espera, la pregunta, las pausas y el final. No hay ficheros ni canciones de terceros. Se calla en el bingo y cuando alguien responde al pulsador.
 
-El presentador usa las voces en español del navegador que proyecta; las frases están en `public/js/locutor.js`. Si hay voz, la cuenta atrás se alarga lo justo para que lea la pregunta. La música, la voz y el volumen se manejan desde el mando, que avisa si la pantalla está sin sonido o sin voces.
+El presentador viene apagado y se activa en cada evento. Usa las voces en español del navegador que proyecta; las frases están en `public/js/locutor.js`. Si hay voz, la cuenta atrás se alarga lo justo para que lea la pregunta. La música, la voz y el volumen se manejan desde el mando, que avisa si la pantalla está sin sonido o sin voces.
 
 ## Configuración
 
@@ -68,16 +70,17 @@ Variables de entorno, todas opcionales:
 | `INTRO_MS` | Cuenta atrás antes de cada prueba, en milisegundos (4000; 0 la quita) |
 | `TRUST_PROXY` | `1` si hay un proxy inverso delante (Caddy, nginx). Tiene que dejar pasar WebSocket en `/ws` |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Activan los cobros |
-| `SMTP_URL`, `CORREO_DE` | Envían los enlaces para recuperar la contraseña. Necesitan también `BASE_URL` |
+| `SMTP_URL`, `CORREO_DE` | Envían los correos: contraseñas, avisos, respuestas y campañas. Necesitan también `BASE_URL` |
+| `CORREOS_POR_MINUTO` | Ritmo de envío de correos (30) |
 | `LEGAL_NOMBRE`, `LEGAL_NIF`, `LEGAL_DIRECCION`, `LEGAL_CORREO`, `LEGAL_ALOJAMIENTO` | Datos del titular en los textos legales |
 
 `npm run comprobar` dice qué falta para abrir al público.
 
 ## Cobros
 
-Precios y aforos están en `server/plans.js`. Sin las claves de Stripe todo funciona, pero nadie puede pasar del aforo gratuito pagando en la web.
+Los precios y aforos de partida están en `server/plans.js` y se cambian desde el panel. Sin las claves de Stripe todo funciona, pero nadie puede pasar del aforo gratuito pagando en la web.
 
-Para activarlos, crea en Stripe un webhook a `https://tu-dominio/api/stripe` con estos eventos: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `customer.subscription.created`, `customer.subscription.updated` y `customer.subscription.deleted`. Activa también el portal de clientes, para que puedan cancelar.
+Para activarlos, crea en Stripe un webhook a `https://tu-dominio/api/stripe` con estos eventos: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid` y `charge.refunded`. Activa también el portal de clientes, para que puedan cancelar.
 
 Para vender por transferencia o ayudar a un cliente:
 
@@ -95,6 +98,18 @@ npm run admin -- clave correo@bar.es
 
 La primera activa una suscripción (`quitar` la retira), la segunda sube el aforo de un evento y la tercera genera una contraseña nueva.
 
+## Administración
+
+El primer acceso se da desde el servidor, a una cuenta que ya exista:
+
+```bash
+npm run admin -- jefe tu@correo.es
+```
+
+`nojefe` lo quita y `sin2fa` quita el segundo paso a quien ha perdido el móvil. Lo que se cambia en el panel se guarda en la tabla `ajustes`, por encima de lo que traen `server/plans.js`, `server/ajustes.js` y `server/marketing.js`. Los artículos de `server/articulos` se cargan una sola vez, la primera que arranca.
+
+Los correos de publicidad exigen confirmación, llevan enlace de baja y salen por una cola (`server/marketing.js`). Las visitas se cuentan sin cookies.
+
 ## Móviles con mala conexión
 
 - El turno del pulsador es de quien pulsa antes, no de quien llega antes. El servidor mide la red de cada móvil y descuenta lo que tarda, con un tope de 250 ms para que nadie gane mintiendo.
@@ -106,7 +121,6 @@ La primera activa una suscripción (`quitar` la retira), la segunda sube el afor
 
 - Un solo proceso: las salas en directo viven en memoria, con copia en disco para sobrevivir a un reinicio.
 - El presentador depende de las voces del equipo que proyecta.
-- El único correo que envía es el de recuperar la contraseña.
 
 ## Aplicaciones para Android y iPhone
 
