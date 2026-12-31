@@ -5,14 +5,14 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { all, asegura, DATA_DIR, get, id, MEDIA_DIR, run, tx } from './db.js';
 import { guarda, lee, relee, TEXTOS, web } from './ajustes.js';
 import { aplicaPlanes, ACTIVE, PLANS } from './plans.js';
-import { activaCupon, cancelaSub, capacityOf, creaCupon, cupones, paymentsOn } from './pay.js';
+import { activaCupon, cancelaSub, capacityOf, creaCupon, cupones, fijaAforos, paymentsOn } from './pay.js';
 import { newReset } from './auth.js';
 import { BASE, componer, correoClave, correoOn, enviar } from './correo.js';
-import { AUTOS, auto, automaticos, cuantos, deCampana, hoy, lanza, responde, SEGMENTOS } from './marketing.js';
+import { AUTOS, auto, automaticos, cuantos, deCampana, hoy, lanza, PAGO, responde, SEGMENTOS } from './marketing.js';
 import { enlaceOk, imagenOk } from './md.js';
 import { legalOk } from './legal.js';
 import { str } from './items.js';
-import { enJuego, getRoom } from './live.js';
+import { dropRoom, enJuego, getRoom } from './live.js';
 import { releaseMedia, saveImage } from './media.js';
 import { olvida, previa } from './web.js';
 
@@ -47,7 +47,10 @@ export function montarAdmin(app, { auth, fail, confirmPass, borraEvento, borraCu
   // A quien no es administrador se le contesta como si esto no existiera.
   app.use('/api/admin', auth, (req, res, next) => { if (req.user.rol !== 'admin') fail(404, 'Esta página no existe'); res.set('Cache-Control', 'no-store'); next(); });
   const a = (metodo, ruta, fn) => app[metodo](`/api/admin${ruta}`, async (req, res) => { const r = await fn(req, res); if (!res.headersSent) res.json(r ?? { ok: true }); });
-  const anota = (req, accion, detalle = '') => { run('INSERT INTO registro (created, quien, accion, detalle) VALUES (?,?,?,?)', Date.now(), req.user.email, accion, String(detalle).slice(0, 300)); asegura(); };
+  const anota = (req, accion, detalle = '') => { run('INSERT INTO registro (created, quien, accion, detalle) VALUES (?,?,?,?)', Date.now(), quien(req), accion, String(detalle).slice(0, 300)); asegura(); };
+  const quien = (req) => req.user.firma || req.user.email;
+  // Con una clave de acceso basta con mandar lo que cambia; los formularios del panel mandan todo.
+  const cuerpo = (req, viejo) => (req.clave ? { ...viejo, ...req.body } : req.body);
   const stripeOn = () => paymentsOn || fail(503, 'Los cobros con Stripe no están activados');
   const deStripe = async (fn) => { try { return await fn(); } catch (e) { if (e.stripe) fail(400, e.message); throw e; } };
 
@@ -60,7 +63,7 @@ export function montarAdmin(app, { auth, fail, confirmPass, borraEvento, borraCu
     const met = (k) => { const m = new Map(all('SELECT dia, n FROM metricas WHERE clave=? AND dia>=?', k, l[0]).map((x) => [x.dia, x.n])); return l.map((d) => m.get(d) || 0); };
     const vis = new Map(all("SELECT dia, SUM(personas) n FROM visitas WHERE ruta='*' AND dia>=? GROUP BY dia", l[0]).map((x) => [x.dia, x.n]));
     // Suscripciones de pago: las activadas a mano no cuentan como ingresos.
-    const subs = all(`SELECT plan, importe, cada FROM subs WHERE status IN (${VIVAS}) AND id NOT LIKE 'manual_%'`);
+    const subs = all(`SELECT plan, COALESCE(neto, importe) importe, cada FROM subs WHERE status IN (${VIVAS}) AND id NOT LIKE 'manual_%'`);
     const nuevos = all('SELECT id, created t, 1 v FROM users WHERE created>=?', desde), u = (sql) => get(`SELECT COUNT(DISTINCT u.id) n FROM users u ${sql}`, desde).n;
     return {
       dias: l, ingresos: porDia(all('SELECT created t, importe-devuelto v FROM pagos WHERE created>=?', desde)), altas: porDia(nuevos), partidas: met('partidas'), jugadores: met('jugadores'), visitas: l.map((d) => vis.get(d) || 0),
@@ -73,7 +76,7 @@ export function montarAdmin(app, { auth, fail, confirmPass, borraEvento, borraCu
   });
 
   // ---------- clientes ----------
-  const FILTRO = { todos: '1=1', pago: `(EXISTS (SELECT 1 FROM pagos p WHERE p.user_id=u.id) OR EXISTS (SELECT 1 FROM subs s WHERE s.user_id=u.id AND s.status IN (${VIVAS})))`, suscritos: `EXISTS (SELECT 1 FROM subs s WHERE s.user_id=u.id AND s.status IN (${VIVAS}))`,
+  const FILTRO = { todos: '1=1', pago: PAGO, suscritos: `EXISTS (SELECT 1 FROM subs s WHERE s.user_id=u.id AND s.status IN (${VIVAS}))`,
     impago: "EXISTS (SELECT 1 FROM subs s WHERE s.user_id=u.id AND s.status IN ('past_due','unpaid'))", sinevento: 'NOT EXISTS (SELECT 1 FROM events e WHERE e.user_id=u.id)', suspendidos: 'u.suspendido IS NOT NULL', equipo: "u.rol='admin'" };
   const COLS = `u.id, u.email, u.name, u.created, u.origen, u.suspendido, u.rol, (SELECT COUNT(*) FROM events WHERE user_id=u.id) eventos, (SELECT COALESCE(SUM(importe-devuelto),0) FROM pagos WHERE user_id=u.id) pagado, (SELECT group_concat(plan) FROM subs WHERE user_id=u.id AND status IN (${VIVAS})) planes`;
   const filtro = (req) => FILTRO[Object.hasOwn(FILTRO, String(req.query.filtro)) ? req.query.filtro : 'todos'];
@@ -100,7 +103,7 @@ export function montarAdmin(app, { auth, fail, confirmPass, borraEvento, borraCu
       if (u.rol === 'admin') fail(400, 'No se puede suspender una cuenta de administración');
       const si = req.body.suspendido === true;
       run('UPDATE users SET suspendido=? WHERE id=?', si ? Date.now() : null, u.id);
-      if (si) { run('DELETE FROM auth_sessions WHERE user_id=?', u.id); for (const e of all('SELECT id FROM events WHERE user_id=?', u.id)) getRoom(e.id, false)?.command({ a: 'end' }); }
+      if (si) { run('DELETE FROM auth_sessions WHERE user_id=?', u.id); for (const e of all('SELECT id FROM events WHERE user_id=?', u.id)) { getRoom(e.id, false)?.command({ a: 'end' }); dropRoom(e.id); } }
       anota(req, si ? 'Cuenta suspendida' : 'Cuenta reactivada', u.email);
     }
   });
@@ -119,7 +122,7 @@ export function montarAdmin(app, { auth, fail, confirmPass, borraEvento, borraCu
     await confirmPass(req);
     const u = cliente(req);
     if (u.rol === 'admin') fail(400, 'No se puede borrar una cuenta de administración desde aquí');
-    await borraCuenta(u); anota(req, 'Cuenta borrada', u.email);
+    await borraCuenta(u, true); anota(req, 'Cuenta borrada', u.id);
   });
 
   // ---------- eventos ----------
@@ -136,9 +139,10 @@ export function montarAdmin(app, { auth, fail, confirmPass, borraEvento, borraCu
     return { ...evento(e), items: all('SELECT type, data FROM items WHERE event_id=? ORDER BY pos', e.id).map((i) => ({ type: i.type, ...JSON.parse(i.data) })), contribs: all('SELECT id, author, kind, status, media, data FROM contribs WHERE event_id=? ORDER BY created DESC LIMIT 200', e.id).map((c) => ({ ...c, ...JSON.parse(c.data), data: undefined })),
       nombres: all('SELECT name FROM players WHERE event_id=? ORDER BY joined DESC LIMIT 300', e.id).map((x) => x.name) };
   });
-  a('post', '/eventos/:id/terminar', (req) => { const e = elEvento(req); getRoom(e.id).command({ a: 'end' }); anota(req, 'Evento terminado', `${e.title} (${e.code})`); });
+  a('post', '/eventos/:id/terminar', (req) => { const e = elEvento(req); if (['lobby', 'end'].includes(JSON.parse(e.state).phase)) fail(409, 'Este concurso no está en marcha'); getRoom(e.id).command({ a: 'end' }); anota(req, 'Evento terminado', `${e.title} (${e.code})`); });
   a('post', '/eventos/:id/aforo', (req) => {
-    const e = elEvento(req), n = entero(req.body.aforo, 0, 2000) ?? fail(400, 'Pon una cifra entre 0 y 2000');
+    const e = elEvento(req), n = entero(req.body.aforo, 0, 2000) ?? fail(400, 'Pon una cifra entre 0 y 2000'), pagado = Math.max(0, ...all('SELECT DISTINCT plan FROM pagos WHERE event_id=? AND devuelto<importe', e.id).map((p) => PLANS[p.plan]?.capacity ?? 0));
+    if (n < pagado) fail(409, `Este evento tiene pagado un plan de ${pagado} personas`);
     run('UPDATE events SET capacity=? WHERE id=?', n, e.id); anota(req, `Aforo cambiado a ${n}`, `${e.title} (${e.code})`);
   });
   a('post', '/eventos/:id/borrar', async (req) => { await confirmPass(req); const e = elEvento(req); await borraEvento(e); anota(req, 'Evento borrado', `${e.title} (${e.code})`); });
@@ -171,13 +175,13 @@ export function montarAdmin(app, { auth, fail, confirmPass, borraEvento, borraCu
   a('put', '/planes', (req) => {
     const c = {};
     for (const [k, p] of Object.entries(PLANS)) {
-      const b = req.body[k] || {}, price = entero(Number(b.price), 100, 1e6), capacity = entero(b.capacity, 11, 2000), anual = p.mode === 'subscription' ? entero(Number(b.anual || 0), 0, 1e7) : 0;
+      const b = cuerpo({ clave: req.clave, body: req.body[k] || {} }, p), price = entero(Number(b.price), 100, 1e6), capacity = entero(b.capacity, 11, 2000), anual = p.mode === 'subscription' ? entero(Number(b.anual || 0), 0, 1e7) : 0;
       if (price === null || (anual && anual < 100)) fail(400, `${p.name}: el precio tiene que estar entre 1 y 10.000 €`);
       if (capacity === null) fail(400, `${p.name}: el aforo tiene que estar entre 11 y 2000 personas`);
       c[k] = { name: str(b.name, 40) || p.name, price, capacity, blurb: str(b.blurb, 160), anual: anual || 0, oculto: b.oculto === true };
     }
     if (Object.values(c).every((x) => x.oculto)) fail(400, 'Deja al menos un plan a la venta');
-    guarda('planes', c); aplicaPlanes(); olvida(); anota(req, 'Planes y precios cambiados', Object.values(c).map((x) => `${x.name} ${x.price / 100} €`).join(', '));
+    fijaAforos(); guarda('planes', c); aplicaPlanes(); olvida(); anota(req, 'Planes y precios cambiados', Object.values(c).map((x) => `${x.name} ${x.price / 100} €`).join(', '));
   });
 
   // ---------- blog ----------
@@ -186,12 +190,12 @@ export function montarAdmin(app, { auth, fail, confirmPass, borraEvento, borraCu
   a('get', '/articulos/:id', elArticulo);
   const imagenes = (x) => [x.cover, ...String(x.body).matchAll(/\/media\/[a-f0-9]{32}\.\w+/g)].map((m) => String(m).split('/').pop());
   a('post', '/articulos', (req) => {
-    const b = req.body, viejo = b.id ? get('SELECT * FROM articulos WHERE id=?', String(b.id)) || fail(404, 'Ese artículo ya no existe') : null, title = str(b.title, 140) || fail(400, 'Ponle un título');
+    const viejo = req.body.id ? get('SELECT * FROM articulos WHERE id=?', String(req.body.id)) || fail(404, 'Ese artículo ya no existe') : null, b = cuerpo(req, viejo), title = str(b.title, 140) || fail(400, 'Ponle un título');
     if (viejo && b.updated !== viejo.updated) fail(409, 'Este artículo se ha cambiado en otra ventana. Copia lo que hayas escrito y recarga.');
     const slug = (str(b.slug, 80) || title).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || fail(400, 'Revisa la dirección');
     if (slug === 'rss' || get('SELECT 1 x FROM articulos WHERE slug=? AND id<>?', slug, viejo?.id ?? '')) fail(409, 'Ya hay otro artículo con esa dirección');
-    const status = b.status === 'publicado' ? 'publicado' : 'borrador', cover = imagenOk(String(b.cover || '')) ? b.cover : '', cuando = Number(b.published), t = Date.now(), aid = viejo?.id ?? id(), updated = viejo ? Math.max(t, viejo.updated + 1) : t;
-    const published = status === 'publicado' ? (Number.isFinite(cuando) && cuando > 0 ? cuando : viejo?.published || t) : viejo?.published ?? null;
+    const status = b.status === 'publicado' ? 'publicado' : 'borrador', cover = imagenOk(String(b.cover || '')) ? b.cover : '', fecha = b.published && Number(b.published) > 0 ? Number(b.published) : null, t = Date.now(), aid = viejo?.id ?? id(), updated = viejo ? Math.max(t, viejo.updated + 1) : t;
+    const published = status === 'publicado' ? (fecha ?? (viejo?.published && viejo.published <= t ? viejo.published : t)) : b.published === undefined ? viejo?.published ?? null : fecha;
     const c = [slug, title, str(b.excerpt, 300), largo(b.body, 100000), str(b.category, 40), cover, str(b.cover_alt, 200), str(b.seo_title, 80), str(b.seo_desc, 200), status, published, updated];
     if (viejo) run('UPDATE articulos SET slug=?, title=?, excerpt=?, body=?, category=?, cover=?, cover_alt=?, seo_title=?, seo_desc=?, status=?, published=?, updated=? WHERE id=?', ...c, aid);
     else run('INSERT INTO articulos (slug, title, excerpt, body, category, cover, cover_alt, seo_title, seo_desc, status, published, updated, id, created) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)', ...c, aid, t);
@@ -206,7 +210,7 @@ export function montarAdmin(app, { auth, fail, confirmPass, borraEvento, borraCu
   // ---------- textos de la web ----------
   a('get', '/web', () => web());
   a('put', '/web', (req) => {
-    const b = req.body, v = {};
+    const b = cuerpo(req, web()), v = {};
     for (const k of TEXTOS) {
       if (k === 'dudas') v.dudas = (Array.isArray(b.dudas) ? b.dudas : []).map((d) => [str(d?.[0], 200), str(d?.[1], 1200)]).filter(([x, y]) => x && y).slice(0, 30);
       else if (k === 'altas') v.altas = b.altas !== false;
@@ -226,12 +230,12 @@ export function montarAdmin(app, { auth, fail, confirmPass, borraEvento, borraCu
   }));
   a('get', '/contactos', (req) => { const q = busca(req.query.q); return { por: POR, total: get("SELECT COUNT(*) n FROM contactos WHERE email LIKE ? ESCAPE '\\'", q).n, lista: all(`SELECT * FROM contactos WHERE email LIKE ? ESCAPE '\\' ORDER BY created DESC LIMIT ${POR} OFFSET ?`, q, pagina(req) * POR) }; });
   a('get', '/contactos.csv', (req, res) => { anota(req, 'Descarga de contactos'); res.type('text/csv').attachment('contactos.csv').send(csv([['Correo', 'Estado', 'Origen', 'Alta', 'Confirmado'], ...all('SELECT * FROM contactos ORDER BY created').map((c) => [c.email, c.status, c.origen, hoy(c.created), c.confirmado ? hoy(c.confirmado) : ''])])); });
-  a('delete', '/contactos/:id', (req) => { const c = get('SELECT * FROM contactos WHERE id=?', String(req.params.id)) || fail(404, 'Ese contacto ya no existe'); tx(() => { run('DELETE FROM envios WHERE email=?', c.email); run('DELETE FROM contactos WHERE id=?', c.id); }); anota(req, 'Contacto borrado', c.email); });
+  a('delete', '/contactos/:id', (req) => { const c = get('SELECT * FROM contactos WHERE id=?', String(req.params.id)) || fail(404, 'Ese contacto ya no existe'); tx(() => { run('DELETE FROM envios WHERE email=?', c.email); run('DELETE FROM contactos WHERE id=?', c.id); }); anota(req, 'Contacto borrado'); });
   const campana = (req) => get('SELECT * FROM campanas WHERE id=?', String(req.params.id)) || fail(404, 'Esa campaña ya no existe');
   const conCorreo = () => correoOn || fail(503, 'No se pueden mandar correos: falta configurar SMTP_URL, CORREO_DE y BASE_URL');
   a('get', '/campanas/:id', campana);
   a('post', '/campanas', (req) => {
-    const b = req.body, v = b.id ? get('SELECT * FROM campanas WHERE id=?', String(b.id)) || fail(404, 'Esa campaña ya no existe') : null, subject = str(b.subject, 150) || fail(400, 'Escribe el asunto'), body = largo(b.body, 50000).trim() || fail(400, 'Escribe el correo');
+    const v = req.body.id ? get('SELECT * FROM campanas WHERE id=?', String(req.body.id)) || fail(404, 'Esa campaña ya no existe') : null, b = cuerpo(req, v), subject = str(b.subject, 150) || fail(400, 'Escribe el asunto'), body = largo(b.body, 50000).trim() || fail(400, 'Escribe el correo');
     if (!Object.hasOwn(SEGMENTOS, String(b.segment))) fail(400, 'Elige a quién va');
     if (v && v.status !== 'borrador') fail(409, 'Esta campaña ya se ha enviado o programado');
     const cid = v?.id ?? id();
@@ -264,8 +268,8 @@ export function montarAdmin(app, { auth, fail, confirmPass, borraEvento, borraCu
   a('delete', '/campanas/:id', (req) => { const c = campana(req); if (c.status === 'enviando') fail(409, 'Párala antes de borrarla'); run('DELETE FROM campanas WHERE id=?', c.id); anota(req, 'Campaña borrada', c.subject); });
   a('put', '/autos/:k', (req) => {
     const k = req.params.k; if (!Object.hasOwn(AUTOS, k)) fail(404, 'Ese correo no existe');
-    const asunto = str(req.body.asunto, 150) || AUTOS[k].asunto, texto = largo(req.body.texto, 20000).trim() || AUTOS[k].texto;
-    guarda('autos', { ...lee('autos'), [k]: { activo: req.body.activo === true, asunto, texto } }); anota(req, 'Correo automático cambiado', AUTOS[k].nombre);
+    const b = cuerpo(req, auto(k)), asunto = str(b.asunto, 150) || AUTOS[k].asunto, texto = largo(b.texto, 20000).trim() || AUTOS[k].texto;
+    guarda('autos', { ...lee('autos'), [k]: { activo: b.activo === true, asunto, texto } }); anota(req, 'Correo automático cambiado', AUTOS[k].nombre);
   });
 
   // ---------- visitas ----------
@@ -281,11 +285,11 @@ export function montarAdmin(app, { auth, fail, confirmPass, borraEvento, borraCu
   a('post', '/mensajes/:id/responder', (req) => {
     conCorreo();
     const m = elMensaje(req), t = largo(req.body.texto, 10000).trim() || fail(400, 'Escribe la respuesta');
-    responde(m.email, { subject: `Re: tu mensaje a Haz Piña`, body: `${t}\n\n${m.body.split('\n').map((l) => `> ${l}`).join('\n')}` });
-    run("UPDATE mensajes SET status='contestado', respuestas=? WHERE id=?", JSON.stringify([...JSON.parse(m.respuestas), { t: Date.now(), quien: req.user.email, texto: t }]), m.id); anota(req, 'Mensaje contestado', m.email);
+    responde(m.email, { subject: `Re: tu mensaje a Haz Piña`, body: t, cita: m.body });
+    run("UPDATE mensajes SET status='contestado', respuestas=? WHERE id=?", JSON.stringify([...JSON.parse(m.respuestas), { t: Date.now(), quien: quien(req), texto: t }]), m.id); anota(req, 'Mensaje contestado', m.email);
   });
   a('patch', '/mensajes/:id', (req) => { if (!['nuevo', 'contestado', 'cerrado'].includes(req.body.status)) fail(400, 'Estado desconocido'); run('UPDATE mensajes SET status=? WHERE id=?', req.body.status, elMensaje(req).id); });
-  a('delete', '/mensajes/:id', (req) => { const m = elMensaje(req); run('DELETE FROM mensajes WHERE id=?', m.id); anota(req, 'Mensaje borrado', m.email); });
+  a('delete', '/mensajes/:id', (req) => { const m = elMensaje(req); run('DELETE FROM mensajes WHERE id=?', m.id); anota(req, 'Mensaje borrado'); });
   a('get', '/opiniones', () => all('SELECT o.*, u.email FROM opiniones o JOIN users u ON u.id=o.user_id ORDER BY o.created DESC LIMIT 300'));
   // Se publica o no, pero el texto no se toca: es lo que ha escrito el cliente.
   a('patch', '/opiniones/:id', (req) => { if (!['pendiente', 'publicada', 'rechazada'].includes(req.body.status)) fail(400, 'Estado desconocido'); if (!run('UPDATE opiniones SET status=? WHERE id=?', req.body.status, String(req.params.id)).changes) fail(404, 'Esa opinión ya no existe'); olvida(); anota(req, `Opinión ${req.body.status}`); });
@@ -299,7 +303,7 @@ export function montarAdmin(app, { auth, fail, confirmPass, borraEvento, borraCu
   });
   a('post', '/avisos/vistos', () => { run('UPDATE avisos SET visto=1 WHERE visto=0'); });
   a('put', '/actualizar', (req) => {
-    const b = req.body, desde = entero(b.desde, 0, 23) ?? 4, hasta = entero(b.hasta, 0, 24) ?? 8;
+    const b = cuerpo(req, { auto: true, ...lee('actualizar'), ya: undefined }), desde = entero(b.desde, 0, 23) ?? 4, hasta = entero(b.hasta, 0, 24) ?? 8;
     guarda('actualizar', { ...lee('actualizar'), auto: b.auto === true, desde, hasta, ...(b.ya === true && { ya: Date.now() }) }); anota(req, b.ya === true ? 'Actualización pedida' : 'Actualizaciones automáticas', b.auto === true ? `activadas, de ${desde} a ${hasta} h` : 'desactivadas');
   });
   a('post', '/2fa', (req) => { const c = nuevoTotp(); guarda(`2fa-${req.user.id}`, c); return { clave: c, url: `otpauth://totp/${encodeURIComponent('Haz Piña')}:${encodeURIComponent(req.user.email)}?secret=${c}&issuer=${encodeURIComponent('Haz Piña')}` }; });

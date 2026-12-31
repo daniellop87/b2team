@@ -36,11 +36,11 @@ const boletin = (de) => `<form class="boletin" data-boletin="${de}"><label for="
 const pie = (w) => `<footer class="piesitio"><div class="ancho">
 <div class="marca"><a class="logo" href="/" aria-label="${MARCA}, inicio" data-logo></a><p>Concursos en directo para bares, celebraciones y empresas.</p>${boletin('pie')}</div>
 <nav aria-label="Para quién"><h2>Para quién</h2>${Object.entries(CASOS).map(([k, c]) => `<a href="/para/${k}">${c.nav}</a>`).join('')}</nav>
-<nav aria-label="${MARCA}"><h2>${MARCA}</h2><a href="/precios">Precios</a><a href="/blog">Blog</a><a href="/contacto">Contacto</a><a href="/panel">Mi cuenta</a>${redes(w).map(([u, n]) => `<a href="${esc(u)}" rel="noopener">${n}</a>`).join('')}</nav>
+<nav aria-label="${MARCA}"><h2>${MARCA}</h2><a href="/precios">Precios</a><a href="/blog">Blog</a><a href="/contacto">Contacto</a><a href="/desarrolladores">API y agentes de IA</a><a href="/panel">Mi cuenta</a>${redes(w).map(([u, n]) => `<a href="${esc(u)}" rel="noopener">${n}</a>`).join('')}</nav>
 <nav aria-label="Textos legales"><h2>Legal</h2><a href="/legal/aviso">Aviso legal</a><a href="/legal/privacidad">Privacidad</a><a href="/legal/cookies">Cookies</a><a href="/legal/condiciones">Condiciones</a><a href="/legal/denunciar">Denunciar contenido</a></nav>
 </div></footer>`;
 
-function hoja(base, { ruta, title, desc, cuerpo, ld = '', imagen = '/og.png', actual = ruta, indexar = true, tipo = 'website', clase = '' }) {
+export function hoja(base, { ruta, title, desc, cuerpo, ld = '', imagen = '/og.png', actual = ruta, indexar = true, tipo = 'website', clase = '' }) {
   const w = web(), url = base + ruta;
   return vestida(PUBLIC, `<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -67,7 +67,7 @@ const garantias = `<ul class="garantias"><li><strong>Pruébalo antes.</strong> G
 const precios = (dest) => { const v = Object.entries(enVenta()); return `<div class="planes">${v.map((x) => tarjeta(x, x[0] === dest)).join('')}</div>`; };
 const calculadora = () => {
   const p = PLANS.local;
-  return p.oculto ? '' : `<section class="cuentas" aria-labelledby="cuentas"><div class="ancho"><div><h2 id="cuentas">¿Cuántas consumiciones lo pagan?</h2><p>Pon tus números. El plan Local cuesta ${euros(p.price)} al mes, hagas las noches que hagas.</p></div>
+  return p.oculto ? '' : `<section class="cuentas" aria-labelledby="cuentas"><div class="ancho"><div><h2 id="cuentas">¿Cuántas consumiciones lo pagan?</h2><p>Pon tus números. El plan ${esc(p.name)} cuesta ${euros(p.price)} al mes, hagas las noches que hagas.</p></div>
 <form id="calculadora" data-precio="${p.price}"><label>Noches al mes <output name="vn">4</output><input type="range" name="noches" min="1" max="12" value="4"></label><label>Lo que te queda limpio por consumición <output name="vm">1,50 €</output><input type="range" name="margen" min="50" max="500" step="10" value="150"></label><p class="resulta" role="status"></p></form></div></section>`;
 };
 
@@ -126,7 +126,7 @@ ${delBlog(publicados().slice(0, 3))}${cierre()}` });
   },
 };
 function caso(base, k) {
-  const c = CASOS[k], p = PLANS[c.plan], pon = (t) => t.replace('{capacidad}', p.capacity).replace('{gratis}', FREE_CAPACITY), d = c.dudas.map(([q, a]) => [pon(q), pon(a)]);
+  const c = CASOS[k], p = PLANS[c.plan], pon = (t) => t.replace('{capacidad}', p.capacity).replace('{gratis}', FREE_CAPACITY).replace('{plan}', () => p.name), d = c.dudas.filter(([, a]) => !p.oculto || !a.includes('{plan}')).map(([q, a]) => [pon(q), pon(a)]);
   return hoja(base, { ruta: `/para/${k}`, title: c.titulo, desc: c.desc, clase: `caso`, ld: dudasLd(d) + migas(base, [['Inicio', '/'], [c.nav, `/para/${k}`]]),
     cuerpo: `<section class="hero"><div class="ancho"><div class="dice"><h1>${c.h1}</h1><p class="bajada">${c.sub}</p><div class="acciones"><a class="btn fuerte grande" id="montar" href="/entrar?nueva&amp;tipo=${c.kind}&amp;volver=/panel">Montar el mío gratis</a><a class="btn grande" href="#precios">Ver precios</a></div><p class="letrita">Gratis hasta ${FREE_CAPACITY} personas. Sin tarjeta.</p></div>${demo(c.kind, false)}</div></section>
 <section class="ancho puntos">${c.puntos.map(([t, x, e]) => `<div class="punto">${escena(e, c.kind)}<div><h2>${t}</h2><p>${x}</p></div></div>`).join('')}</section>
@@ -155,7 +155,7 @@ function sirve(clave, base, haz) {
   return f;
 }
 const rss = (base) => `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0"><channel><title>Blog de ${MARCA}</title><link>${esc(base)}/blog</link><description>Ideas para quiz, bingos y fiestas</description><language>es</language>${publicados().slice(0, 30).map((a) => `<item><title>${esc(a.title)}</title><link>${esc(base)}/blog/${a.slug}</link><guid>${esc(base)}/blog/${a.slug}</guid><pubDate>${new Date(a.published).toUTCString()}</pubDate><description>${esc(a.excerpt)}</description></item>`).join('')}</channel></rss>`;
-const mapa = (base) => `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${[['/'], ['/precios'], ...Object.keys(CASOS).map((k) => [`/para/${k}`]), ['/blog'], ...publicados().map((a) => [`/blog/${a.slug}`, Math.max(a.updated, a.published)]), ['/contacto']].map(([u, t]) => `<url><loc>${esc(base + u)}</loc>${t ? `<lastmod>${new Date(t).toISOString().slice(0, 10)}</lastmod>` : ''}</url>`).join('')}</urlset>`;
+const mapa = (base) => `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${[['/'], ['/precios'], ['/desarrolladores'], ...Object.keys(CASOS).map((k) => [`/para/${k}`]), ['/blog'], ...publicados().map((a) => [`/blog/${a.slug}`, Math.max(a.updated, a.published)]), ['/contacto']].map(([u, t]) => `<url><loc>${esc(base + u)}</loc>${t ? `<lastmod>${new Date(t).toISOString().slice(0, 10)}</lastmod>` : ''}</url>`).join('')}</urlset>`;
 
 export function montarWeb(app, { baseUrl, enApp, cuenta, fail }) {
   // En las aplicaciones no se vende: la web de venta lleva al inicio de la aplicación.
@@ -191,4 +191,5 @@ export function siembra() {
   }));
   guarda('sembrados', [...ya]);
 }
-export const hayActivas = (uid) => Boolean(get(`SELECT 1 x FROM subs WHERE user_id=? AND id NOT LIKE 'manual_%' AND status IN (${ACTIVE.map(() => '?').join(',')})`, uid, ...ACTIVE));
+// Las que ya están canceladas y solo agotan el periodo pagado no impiden borrar la cuenta.
+export const hayActivas = (uid) => Boolean(get(`SELECT 1 x FROM subs WHERE user_id=? AND id NOT LIKE 'manual_%' AND fin=0 AND status IN (${ACTIVE.map(() => '?').join(',')})`, uid, ...ACTIVE));

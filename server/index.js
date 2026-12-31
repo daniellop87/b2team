@@ -6,7 +6,7 @@ import { format } from 'node:util';
 import express from 'express';
 import QRCode from 'qrcode';
 import { WebSocketServer } from 'ws';
-import { all, asegura, get, id, MEDIA_DIR, roomCode, run, tx } from './db.js';
+import { all, asegura, borraDatos, get, id, MEDIA_DIR, roomCode, run, tx } from './db.js';
 import { checkPassword, claveIp, endSession, hashPassword, limiter, newReset, setPassword, startSession, useReset, userOf } from './auth.js';
 import { correoClave, correoOn } from './correo.js';
 import { esc, LEGAL, legalOk, paginaLegal, titular } from './legal.js';
@@ -16,11 +16,13 @@ import { adaptados, comprimido, pagina } from './estaticos.js';
 import { zip } from './zip.js';
 import { dropRoom, enJuego, freshState, getRoom } from './live.js';
 import { MEDIA_RE, releaseMedia, saveImage, sweepMedia } from './media.js';
-import { activeSub, capacityOf, checkout, closeCheckouts, enCola, handleHook, paymentsOn, portal, verify } from './pay.js';
+import { activeSub, capacityOf, checkout, closeCheckouts, enCola, fijaAforos, handleHook, paymentsOn, portal, verify } from './pay.js';
 import { enVenta, FREE_CAPACITY, PLANS } from './plans.js';
 import { montarAdmin, totpVale } from './admin.js';
+import { conClave, cuidado, montarApi } from './api.js';
+import { MANDO } from './operaciones.js';
 import { web } from './ajustes.js';
-import { abre, apunta, arranca, bienvenida, confirma, cuenta, daBaja, estadoContacto, origenDe, responde, suma, vuelca } from './marketing.js';
+import { abre, apunta, arranca, bienvenida, confirma, cuenta, daBaja, origenDe, responde, suma, vuelca } from './marketing.js';
 import { hayActivas, mensajePagina, montarWeb, olvida, siembra } from './web.js';
 import { PACKS, template } from './templates.js';
 
@@ -77,20 +79,22 @@ app.post('/api/stripe', express.raw({ type: '*/*', limit: '1mb' }), (req, res) =
   res.json({ ok: true });
 });
 
-app.use('/api', (req, _res, next) => { if (req.method !== 'GET' && !sameOrigin(req)) fail(403, 'Origen no permitido'); next(); });
+// Con una clave de acceso no hay cookie de por medio: otra web no puede aprovecharse de ella.
+app.use('/api', conClave({ fail, ipDe }));
+app.use('/api', (req, _res, next) => { if (req.method !== 'GET' && !req.clave && !sameOrigin(req)) fail(403, 'Origen no permitido'); next(); });
 // Solo las fotos pueden pesar, y antes de leerlas se mira si quien las manda puede hacerlo.
 const contribLimit = limiter(400, 10 * 60e3), json = express.json({ limit: '1mb' }), jsonFoto = express.json({ limit: '7mb' });
 const byToken = (t) => get('SELECT e.* FROM events e JOIN users u ON u.id=e.user_id WHERE e.contrib_token=? AND u.suspendido IS NULL', String(t)) || fail(404, 'Este enlace ya no funciona. Pide uno nuevo a quien organiza.');
 app.use('/api', (req, res, next) => {
   const [, foto, token] = /^\/(?:(eventos\/[^/]+\/foto|admin\/foto)|aportar\/([^/]+))$/.exec(req.path) || [];
   if (req.method !== 'POST' || !(foto || token)) return json(req, res, next);
-  if (foto && !userOf(req)) fail(401, 'Entra con tu cuenta');
+  if (foto && !req.clave && !userOf(req)) fail(401, 'Entra con tu cuenta');
   if (token) { if (!contribLimit(ipDe(req))) fail(429, 'Demasiados envíos seguidos. Prueba en unos minutos.'); byToken(token); }
   jsonFoto(req, res, next);
 });
-app.use('/api', (req, _res, next) => { req.body ??= {}; next(); });
+app.use('/api', (req, _res, next) => { req.body ??= {}; next(); }, cuidado(fail));
 
-const auth = (req, _res, next) => { req.user = userOf(req); if (!req.user) fail(401, 'Entra con tu cuenta'); next(); };
+const auth = (req, _res, next) => { if (!req.clave) req.user = userOf(req); if (!req.user) fail(401, 'Entra con tu cuenta'); next(); };
 const owned = (req, _res, next) => {
   req.ev = get('SELECT * FROM events WHERE id=? AND user_id=?', req.params.id, req.user.id);
   if (!req.ev) fail(404, 'Ese evento no existe');
@@ -98,7 +102,7 @@ const owned = (req, _res, next) => {
 };
 
 // ---------- cuentas ----------
-const loginLimit = limiter(20, 15 * 60e3), loginIp = limiter(150, 15 * 60e3), subeLimit = limiter(400e6, 24 * 60 * 60e3), creaLimit = limiter(100, 60 * 60e3), signupLimit = limiter(20, 60 * 60e3), resetLimit = limiter(10, 60 * 60e3), resetMail = limiter(3, 60 * 60e3);
+const loginLimit = limiter(20, 15 * 60e3), loginIp = limiter(150, 15 * 60e3), subeLimit = limiter(400e6, 24 * 60 * 60e3), creaLimit = limiter(100, 60 * 60e3), signupLimit = limiter(20, 60 * 60e3), resetLimit = limiter(10, 60 * 60e3), resetMail = limiter(3, 60 * 60e3), malCodigo = limiter(10, 15 * 60e3);
 const goodPass = (p) => { const pass = String(p || ''); return pass.length < 8 || pass.length > 200 ? fail(400, 'La contraseña necesita al menos 8 caracteres') : pass; };
 const CORREO = /^[^\s@,;<>"()]+@[^\s@,;<>"()]+\.[^\s@,;<>"()]+$/;
 // La sesión de administración dura un día: da acceso a los datos de todos.
@@ -129,7 +133,16 @@ app.post('/api/entrar', async (req, res) => {
   const u = get('SELECT * FROM users WHERE email=?', email);
   if (!(await checkPassword(String(req.body.password || '').slice(0, 200), u?.pass))) fail(401, 'El correo o la contraseña no coinciden');
   if (u.suspendido) fail(403, 'Esta cuenta está suspendida. Escríbenos si crees que es un error.');
-  if (u.totp && !totpVale(u.id, u.totp, req.body.codigo)) { if (req.body.codigo) fail(401, 'Ese código no vale. Escribe el que sale ahora en tu aplicación.'); return res.json({ pide: 'codigo' }); }
+  if (u.totp) {
+    if (!req.body.codigo) return res.json({ pide: 'codigo' });
+    // Aquí solo se llega con la contraseña buena, así que nadie puede bloquear la cuenta de otro.
+    if (malCodigo.lleno(u.id)) fail(429, 'Demasiados códigos equivocados. Prueba dentro de un cuarto de hora.');
+    if (!totpVale(u.id, u.totp, req.body.codigo)) {
+      malCodigo(u.id);
+      if (malCodigo.lleno(u.id)) console.error(`Diez códigos equivocados al entrar con ${u.email}. Si no has sido tú, cambia la contraseña: alguien la sabe.`);
+      fail(401, 'Ese código no vale. Escribe el que sale ahora en tu aplicación.');
+    }
+  }
   entra(req, res, u);
   res.json({ ok: true });
 });
@@ -138,13 +151,14 @@ app.post('/api/olvido', (req, res) => {
   if (!resetLimit(ipDe(req))) fail(429, 'Demasiados intentos. Prueba dentro de un rato.');
   const email = str(req.body.email, 200).toLowerCase(), u = get('SELECT id, email FROM users WHERE email=?', email);
   // La respuesta es siempre la misma y no espera al envío: no revela si el correo tiene cuenta.
-  if (u && resetMail(u.id)) correoClave(u.email, newReset(u.id)).catch((e) => console.error('Correo:', e.message));
+  if (u && resetMail(u.email)) correoClave(u.email, newReset(u.id)).catch((e) => console.error('Correo:', e.message));
   res.json({ ok: true });
 });
 app.post('/api/clave', async (req, res) => {
   if (!resetLimit(ipDe(req))) fail(429, 'Demasiados intentos. Prueba dentro de un rato.');
   const pass = goodPass(req.body.password), uid = useReset(req.body.token) || fail(400, 'Ese enlace ha caducado o ya se ha usado. Pide otro.');
   await setPassword(uid, pass);
+  run('UPDATE users SET verificado=1 WHERE id=?', uid); // el enlace solo llega a su buzón
   const u = get('SELECT * FROM users WHERE id=?', uid);
   asegura();
   // El enlace del correo no se salta el segundo paso ni una suspensión.
@@ -159,6 +173,7 @@ const sinPagosAMedias = async (userId, test) => {
   if (r === 'pagado') fail(409, 'Se acaba de confirmar un pago. Recarga la página y revísalo antes de borrar.');
 };
 const confirmPass = async (req) => {
+  if (req.clave) return; // hace sus veces el permiso «delicado», que ya se ha comprobado
   if (!loginLimit(`cuenta|${req.user.id}`)) fail(429, 'Demasiados intentos. Prueba dentro de un rato.');
   if (!(await checkPassword(String(req.body.password || '').slice(0, 200), req.user.pass))) fail(403, 'Esa no es tu contraseña actual');
 };
@@ -171,12 +186,12 @@ app.post('/api/cuenta/clave', auth, async (req, res) => {
   res.json({ ok: true });
 });
 // La usa quien borra su cuenta y también el panel de administración.
-const borraCuenta = async (u) => {
+const borraCuenta = async (u, desdePanel = false) => {
   await sinPagosAMedias(u.id);
   // Las de Stripe se seguirían cobrando sin cuenta desde la que cancelarlas.
-  if (hayActivas(u.id)) fail(409, 'Antes hay que cancelar la suscripción, para que no se siga cobrando. La cuenta se podrá borrar cuando termine el periodo pagado.');
+  if (hayActivas(u.id)) fail(409, 'Antes hay que cancelar la suscripción, para que no se siga cobrando. En cuanto esté cancelada, se podrá borrar la cuenta.');
   for (const ev of all('SELECT * FROM events WHERE user_id=?', u.id)) deleteEvent(ev);
-  tx(() => { for (const [t, c] of [['envios', 'email'], ['contactos', 'email'], ['mensajes', 'email']]) run(`DELETE FROM ${t} WHERE ${c}=?`, u.email); run('DELETE FROM users WHERE id=?', u.id); });
+  borraDatos(u, desdePanel || Boolean(u.verificado));
 };
 app.post('/api/cuenta/borrar', auth, async (req, res) => {
   await confirmPass(req);
@@ -184,7 +199,13 @@ app.post('/api/cuenta/borrar', auth, async (req, res) => {
   await borraCuenta(req.user);
   res.clearCookie('sid').json({ ok: true });
 });
-app.post('/api/cuenta/noticias', auth, (req, res) => { if (req.body.si === true) apunta(req.user.email, 'cuenta'); else daBaja(req.user.email); asegura(); res.json({ noticias: estadoContacto(req.user.email) }); });
+// Hasta que se confirma el correo, la cuenta no puede ver ni cambiar una suscripción que quizá hizo otra persona.
+const noticiasDe = (u) => { const c = get('SELECT status, origen FROM contactos WHERE email=?', u.email); return c && (u.verificado || (c.status === 'pendiente' && ['registro', 'cuenta'].includes(c.origen))) ? c.status : null; };
+app.post('/api/cuenta/noticias', auth, (req, res) => {
+  const u = req.user, si = req.body.si === true;
+  if (si) apunta(u.email, 'cuenta', !u.verificado); else if (u.verificado) daBaja(u.email); else run("DELETE FROM contactos WHERE email=? AND status='pendiente' AND origen IN ('registro','cuenta')", u.email);
+  asegura(); res.json({ noticias: si && !u.verificado ? 'pendiente' : noticiasDe(u) });
+});
 app.post('/api/opinion', auth, (req, res) => {
   const ev = get('SELECT kind FROM events WHERE user_id=? AND terminado IS NOT NULL ORDER BY terminado DESC', req.user.id) || fail(409, 'Podrás opinar cuando hayas terminado un evento');
   const body = str(req.body.body, 600), firma = str(req.body.firma, 60), nota = Number(req.body.nota);
@@ -219,7 +240,7 @@ const conToken = (uso, req) => abre(uso, req.body.token) || fail(400, 'Este enla
 app.post('/api/boletin/confirmar', (req, res) => { if (!confirma(conToken('boletin', req))) fail(410, 'Este enlace ha caducado. Vuelve a apuntarte desde la web.'); asegura(); res.json({ ok: true }); });
 app.post('/api/boletin/baja', (req, res) => { daBaja(conToken('baja', req)); asegura(); res.json({ ok: true }); });
 app.post('/api/salir', (req, res) => { endSession(req, res); res.json({ ok: true }); });
-app.get('/api/yo', auth, (req, res) => { const u = pubUser(req.user); res.json({ ...u, billing: u.billing && !enApp(req), noticias: estadoContacto(req.user.email), opina: Boolean(get('SELECT 1 x FROM events WHERE user_id=? AND terminado IS NOT NULL', req.user.id)) && !get('SELECT 1 x FROM opiniones WHERE user_id=?', req.user.id) }); });
+app.get('/api/yo', auth, (req, res) => { const u = pubUser(req.user); res.json({ ...u, billing: u.billing && !enApp(req), noticias: noticiasDe(req.user), opina: Boolean(get('SELECT 1 x FROM events WHERE user_id=? AND terminado IS NOT NULL', req.user.id)) && !get('SELECT 1 x FROM opiniones WHERE user_id=?', req.user.id) }); });
 app.get('/api/planes', (req, res) => res.json({ plans: enApp(req) ? {} : enVenta(), free: FREE_CAPACITY, paymentsOn: paymentsOn && !enApp(req), correoOn, enApp: enApp(req) }));
 
 // ---------- eventos ----------
@@ -256,13 +277,15 @@ app.get('/api/eventos/:id', auth, owned, (req, res) => res.json(fullEvent(req.ev
 app.put('/api/eventos/:id', auth, owned, (req, res) => {
   if (!['lobby', 'end'].includes(JSON.parse(req.ev.state).phase)) fail(409, 'El concurso está en directo. Termínalo para poder editarlo.');
   // Dos editores abiertos a la vez: el segundo no pisa al primero sin saberlo. La misma pestaña sí puede repetir un guardado.
-  const tab = str(req.body.tab, 24) || id();
+  const tab = str(req.body.tab, 24) || id(), c = req.body.config, k = req.clave && c && typeof c === 'object';
+  if (req.clave && req.body.rev && req.ev.rev !== req.body.rev) fail(409, 'Este evento ha cambiado desde que lo leíste. Vuelve a leerlo.');
   if (req.body.tab && req.ev.rev !== req.body.rev && !req.ev.rev.startsWith(`${tab}:`)) fail(409, 'Este evento se ha cambiado en otra ventana. Recarga la página para seguir.');
   const rev = `${tab}:${id()}`, title = str(req.body.title, 80) || req.ev.title;
-  const old = JSON.parse(req.ev.config), config = { ...cleanConfig({ ...old, ...req.body.config }, req.ev.kind), who: old.who };
+  const old = JSON.parse(req.ev.config), config = { ...cleanConfig({ ...old, ...c, ...(k && { look: { ...old.look, ...c.look }, sound: { ...old.sound, ...c.sound } }) }, req.ev.kind), who: old.who };
   const before = [...itemsOf(req.ev.id).map((i) => i.data.image), old.look?.logo];
   tx(() => {
     run('UPDATE events SET title=?, config=?, rev=? WHERE id=?', title, JSON.stringify(config), rev, req.ev.id);
+    if (req.clave && !Array.isArray(req.body.items)) return; // no ha dicho nada de las pruebas: se quedan
     run('DELETE FROM items WHERE event_id=?', req.ev.id);
     insertItems(req.ev.id, Array.isArray(req.body.items) ? req.body.items : []);
   });
@@ -315,6 +338,19 @@ app.patch('/api/eventos/:id/aportaciones/:cid', auth, owned, (req, res) => {
   else fail(400, 'Acción desconocida');
   getRoom(req.ev.id, false)?.loadWall();
   res.json({ ok: true });
+});
+
+// El mando y la pantalla van por conexión en directo. Esto es lo mismo para quien usa la API.
+const enDirecto = (room) => room.views().host();
+app.get('/api/eventos/:id/directo', auth, owned, (req, res) => res.json(enDirecto(getRoom(req.ev.id))));
+app.post('/api/eventos/:id/mando', auth, owned, (req, res) => {
+  const { accion, objeto, activo, sonido } = req.body, room = getRoom(req.ev.id), antes = JSON.stringify(room.state);
+  if (!Object.hasOwn(MANDO, String(accion))) fail(400, `Esa acción no existe. Las que hay son: ${Object.keys(MANDO).join(', ')}`);
+  if (['ir_a', 'expulsar', 'ocultar'].includes(accion) && !objeto) fail(400, 'Falta «objeto»');
+  if (accion === 'expulsar' && !room.players.has(String(objeto))) fail(404, 'Ese participante no está');
+  room.command({ a: MANDO[accion], seq: room.state.seq, id: objeto, v: { ranking: 'ranking', album: 'wall', automatico: activo === true, sonido }[accion] });
+  if (!['automatico', 'sonido', 'expulsar'].includes(accion) && JSON.stringify(room.state) === antes) fail(409, 'Eso no se puede hacer en este momento del concurso');
+  res.json(enDirecto(room));
 });
 
 // ---------- cobros ----------
@@ -404,6 +440,7 @@ const { ANDROID_SHA256 = '', APPLE_EQUIPO = '' } = process.env, APP_ID = 'com.ha
 app.get('/.well-known/assetlinks.json', (_req, res) => res.json(ANDROID_SHA256 ? [{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: APP_ID, sha256_cert_fingerprints: ANDROID_SHA256.split(',').map((x) => x.trim()) } }] : []));
 app.get('/.well-known/apple-app-site-association', (_req, res) => res.json({ applinks: { details: APPLE_EQUIPO ? [{ appIDs: [`${APPLE_EQUIPO}.${APP_ID}`], components: ENLACES.map((p) => ({ '/': p })) }] : [] } }));
 const page = (file) => comprimido(pagina(PUBLIC, file), 'text/html');
+montarApi(app, { auth, fail, confirmPass, baseUrl, ipDe, puerto: () => server.address().port });
 montarAdmin(app, { auth, fail, confirmPass, borraCuenta, baseUrl, borraEvento: async (ev) => { await sinPagosAMedias(ev.user_id, (c) => c.event_id === ev.id); deleteEvent(ev); } });
 montarWeb(app, { baseUrl, enApp, cuenta, fail });
 // Los enlaces de los correos abren una página con un botón: algunos antivirus visitan los enlaces solos.
@@ -412,10 +449,10 @@ app.get('/boletin/:token', (req, res) => res.set('Cache-Control', 'no-store').se
 app.get('/baja/:token', (req, res) => res.set('Cache-Control', 'no-store').send(mensajePagina(baseUrl(req), 'Dejar de recibir correos', 'No te mandaremos más novedades ni ideas. Seguirás recibiendo lo imprescindible de tu cuenta, si la tienes.', boton('/api/boletin/baja', req.params.token, 'Darme de baja', 'Hecho. No recibirás más.'))));
 // El botón «Cancelar suscripción» que ponen Gmail y otros llama aquí directamente.
 app.post('/baja/:token', (req, res) => { const email = abre('baja', req.params.token); if (!email) fail(400, 'Este enlace no es válido'); daBaja(email); res.end(); });
-app.get('/robots.txt', (req, res) => res.type('text').send(`User-agent: *\n${['admin', 'api', 'panel', 'cuenta', 'evento', 'directo', 'pantalla', 'j', 'aportar', 'cartel', 'boletin', 'baja', 'qr'].map((x) => `Disallow: /${x}/`).join('\n')}\nDisallow: /panel$\nDisallow: /cuenta$\nDisallow: /admin$\n\nSitemap: ${baseUrl(req)}/sitemap.xml\n`));
+app.get('/robots.txt', (req, res) => res.type('text').send(`User-agent: *\n${['admin', 'api', 'panel', 'cuenta', 'evento', 'directo', 'pantalla', 'j', 'aportar', 'cartel', 'boletin', 'baja', 'qr', 'conexiones', 'autorizar', 'oauth', 'mcp'].map((x) => `Disallow: /${x}/`).join('\n')}\nDisallow: /panel$\nDisallow: /cuenta$\nDisallow: /admin$\n\nSitemap: ${baseUrl(req)}/sitemap.xml\n`));
 app.get('/admin', (req, res, next) => { const u = userOf(req); if (!u) return res.redirect('/entrar?volver=/admin'); return u.rol === 'admin' ? next() : fail(404, 'Esta página no existe'); });
 app.get('/legal/:doc', (req, res) => (Object.hasOwn(LEGAL, req.params.doc) ? res.type('html').send(paginaLegal(req.params.doc, enApp(req))) : fail(404, 'Esta página no existe')));
-for (const [route, file] of [['/app', 'app'], ['/entrar', 'entrar'], ['/panel', 'panel'], ['/cuenta', 'cuenta'], ['/evento/:id', 'evento'], ['/directo/:id', 'directo'],
+for (const [route, file] of [['/app', 'app'], ['/entrar', 'entrar'], ['/panel', 'panel'], ['/cuenta', 'cuenta'], ['/conexiones', 'conexiones'], ['/autorizar', 'conexiones'], ['/evento/:id', 'evento'], ['/directo/:id', 'directo'],
   ['/pantalla/:code', 'pantalla'], ['/j/:code', 'jugar'], ['/aportar/:token', 'aportar'], ['/cartel/:id', 'cartel'], ['/admin', 'admin']]) app.get(route, page(`${file}.html`));
 
 app.use((req) => fail(404, 'Esta página no existe'));
@@ -423,7 +460,7 @@ app.use((err, req, res, _next) => {
   const status = err.status || 500;
   if (status >= 500 && !(err instanceof Fail)) console.error(err);
   const msg = err instanceof Fail ? err.message : status === 413 ? 'La foto pesa demasiado' : status < 500 ? 'Petición no válida' : 'Algo ha fallado. Prueba otra vez.';
-  if (req.path.startsWith('/api')) return res.status(status).json({ error: msg });
+  if (/^\/(api|oauth|mcp)\b/.test(req.path)) return res.status(status).json({ error: msg });
   res.status(status).type('html').send(`<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(msg)}</title><script src="/js/arranque.js"></script><link rel="stylesheet" href="/css/base.css"><main class="mensaje"><h1>${esc(msg)}</h1><a class="btn fuerte" href="/">Ir al inicio</a></main></html>`);
 });
 
@@ -467,7 +504,7 @@ function connect(ws, req) {
         if (m.role === 'host') { const u = userOf(req); ev = u && get('SELECT * FROM events WHERE id=? AND user_id=?', String(m.id), u.id); }
         else if (m.role === 'screen') { ev = byCode(m.code); if (!ev && !lookLimit(ipDe(req))) return ws.terminate(); }
         else if (m.role === 'player') {
-          const p = get('SELECT id, event_id FROM players WHERE token=?', String(m.token));
+          const p = get('SELECT p.id, p.event_id FROM players p JOIN events e ON e.id=p.event_id JOIN users u ON u.id=e.user_id WHERE p.token=? AND u.suspendido IS NULL', String(m.token));
           ev = p && get('SELECT * FROM events WHERE id=? AND code=?', p.event_id, str(m.code, 10));
           playerId = ev ? p.id : null;
         }
@@ -497,7 +534,7 @@ function connect(ws, req) {
 }
 setInterval(() => { for (const ws of wss.clients) { if (ws.callado > CALLADO) ws.terminate(); else if (ws.vigente && !ws.vigente()) ws.close(1012, 'sesión cerrada'); else late(ws); } }, LATIDO).unref();
 
-siembra(); arranca();
+siembra(); fijaAforos(); arranca();
 sweepMedia();
 setInterval(() => { try { sweepMedia(); } catch (e) { console.error(e); } }, 6 * 3600e3).unref();
 

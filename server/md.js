@@ -5,7 +5,7 @@ const des = (t) => t.replace(/&#(\d+);/g, (_, n) => String.fromCharCode(n));
 export const enlaceOk = (u) => /^(https?:\/\/|mailto:|\/(?!\/)|#)/.test(u) && !/[\s"'<>\\*]/.test(u);
 export const imagenOk = (u) => /^\/(media\/[a-f0-9]{32}\.(jpg|png|webp)|blog\/[\w-]+\.(jpg|png|webp))$/.test(u);
 const linea = (t) => esc(t)
-  .replace(/!\[([^\]]*)\]\(([^)]*)\)/g, (d, alt, u) => (imagenOk(des(u)) ? `<img src="${u}" alt="${alt}" loading="lazy">` : ''))
+  .replace(/!\[([^[\]]*)\]\(([^)]*)\)/g, (d, alt, u) => (imagenOk(des(u)) ? `<img src="${u}" alt="${alt}" loading="lazy">` : ''))
   .replace(/\[([^\]]+)\]\(([^)]*)\)/g, (d, txt, u) => (enlaceOk(des(u)) ? `<a href="${u}"${/^http/.test(des(u)) ? ' rel="noopener"' : ''}>${txt}</a>` : txt))
   .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
   .replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\w)/g, '$1<em>$2</em>');

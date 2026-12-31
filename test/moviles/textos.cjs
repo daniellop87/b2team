@@ -10,7 +10,7 @@ function repaso(min) {
   const paseo = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let n; (n = paseo.nextNode());) {
     const t = n.data.trim(), e = n.parentElement;
-    if (!t || e.closest('script, noscript, [aria-hidden=true], .marco:not(.entera), svg, option, datalist, textarea, .solo-lector, .completa') || e.closest('details:not([open])') && !e.closest('summary')) continue;
+    if (!t || e.closest('script, noscript, [aria-hidden=true], .marco:not(.entera), svg, option, datalist, textarea, .salta, .miel, .solo-lector, .completa') || e.closest('details:not([open])') && !e.closest('summary')) continue;
     const c = getComputedStyle(e); if (c.visibility === 'hidden' || +c.opacity === 0) continue;
     const r = document.createRange(); r.selectNodeContents(n);
     const rs = [...r.getClientRects()].filter((x) => x.width > 1 && x.height > 1); if (!rs.length) continue;
@@ -99,7 +99,7 @@ const nombres = ['María del Carmen', 'Íñigo', 'Maximiliano José', 'Wenceslao
       await mira(n, teles);
     }
     ho.close();
-    if (tema === temas.split(',')[0]) for (const u of ['/', '/app', '/entrar', '/cuenta', '/panel', `/evento/${id}`, `/directo/${id}`, `/cartel/${id}`, '/legal/condiciones', '/legal/privacidad']) { const l = await Promise.all([[320, 568], [390, 844], [820, 1180], [1280, 720]].map(([w, x]) => pone(w, x, u, 12))); await mira(u.split('/')[1] || 'portada', l); await Promise.all(l.map((q) => q.p.context().close())); }
+    if (tema === temas.split(',')[0]) for (const u of ['/', '/precios', '/contacto', '/blog', '/blog/noche-de-quiz-en-tu-bar', '/para/bodas', '/para/empresas', '/desarrolladores', '/conexiones', '/app', '/entrar', '/cuenta', '/panel', `/evento/${id}`, `/directo/${id}`, `/cartel/${id}`, '/legal/condiciones', '/legal/privacidad']) { const l = await Promise.all([[320, 568], [390, 844], [820, 1180], [1280, 720]].map(([w, x]) => pone(w, x, u, 12))); await mira(u.split('/')[1] || 'portada', l); await Promise.all(l.map((q) => q.p.context().close())); }
   }));
   await b.close();
   const agrupa = {}; for (const x of total) { const k = x.replace(/ \d+x\d+ /, ' '); (agrupa[k] ||= []).push(/ (\d+x\d+) /.exec(x)[1]); }

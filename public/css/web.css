@@ -52,3 +52,15 @@ body.cartel { background: #fff; } .noimprimir { display: flex; flex-wrap: wrap; 
 @media screen and (max-width: 760px) { .hoja.n4 { grid-template-columns: minmax(0, 1fr); } .hoja article, .hoja.n1 article { height: auto; min-height: 128mm; padding: 9mm 5mm 6mm; gap: 4mm; } .hoja article > * { max-width: 100%; overflow-wrap: anywhere; } .hoja.n1 h2 { font-size: 26pt; } .hoja.n1 .hueco img { width: 58mm; } .hoja.n1 p { font-size: 15pt; } .hoja.n1 .codigo { font-size: 32pt; } .hoja .suave { font-size: 1rem; } }
 
 .contrata { background: var(--pulpa); border-color: var(--pulpa); margin-bottom: 34px; } .contrata .btn.fuerte { --acento: var(--hoja); --sobre-acento: #fff; } #opinion { margin-bottom: 40px; max-width: 640px; } .nota-estrellas { display: flex; flex-wrap: wrap; gap: 8px; } .nota-estrellas legend { float: left; width: 100%; } .nota-estrellas label { position: relative; } .nota-estrellas input { position: absolute; opacity: 0; } .nota-estrellas span { display: grid; place-items: center; width: 48px; height: 48px; border: 2px solid #8ea398; border-radius: 10px; font-weight: 800; cursor: pointer; } .nota-estrellas input:checked + span { background: var(--hoja); color: #fff; border-color: var(--hoja); } .nota-estrellas input:focus-visible + span { outline: 3px solid var(--azul); outline-offset: 2px; }
+.contrata .suave { color: var(--tinta); }
+/* Claves de acceso y agentes conectados */
+.permisos { border: 0; margin: 0; padding: 0; }
+.permisos legend { padding: 0 0 8px; font-weight: 700; }
+.clave-nueva { display: block; padding: 12px 14px; border-radius: 10px; background: #fff; color: #10231c; border: 1px solid #c9d3c9; font: 16px/1.4 ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; word-break: break-all; -webkit-user-select: all; user-select: all; }
+.lista-claves { list-style: none; margin: 0; padding: 0; }
+.lista-claves li { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-top: 1px solid #d8e0d6; }
+.lista-claves li:first-child { border-top: 0; }
+.lista-claves li > div { min-width: 0; margin-right: 14px; overflow-wrap: anywhere; }
+.lista-claves small { display: block; }
+.lista-claves .btn { flex: none; }
+.solo .lado { width: 100%; max-width: 560px; margin: 0 auto; } .solo .lado form { max-width: none; }

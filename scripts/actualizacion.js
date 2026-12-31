@@ -3,7 +3,8 @@
 //   pedida                   si alguien ha pulsado «Actualizar ahora»
 //   mirado <nueva|igual>     apunta la comprobación; los títulos de los cambios llegan por la entrada
 //   hecha <versión>          apunta que ha salido bien
-//   error <texto>            apunta que no
+//   error <texto>            apunta por qué no se ha podido mirar o empezar
+//   fallida <texto>          lo mismo, y da por atendida la petición de «Actualizar ahora»
 import fs from 'node:fs';
 import { asegura, run } from '../server/db.js';
 import { guarda, relee } from '../server/ajustes.js';
@@ -23,7 +24,7 @@ else if (que === 'permiso') {
 } else if (que === 'hecha') {
   pon({ hecha: Date.now(), mirado: Date.now(), nueva: false, cambios: [], error: '', version: dato });
   run('INSERT INTO registro (created, quien, accion, detalle) VALUES (?,?,?,?)', Date.now(), 'servidor', 'Programa actualizado', dato); asegura();
-} else if (que === 'error') {
-  pon({ mirado: Date.now(), fallo: Date.now(), error: dato });
+} else if (que === 'error' || que === 'fallida') {
+  pon({ mirado: Date.now(), ...(que === 'fallida' && { fallo: Date.now() }), error: dato });
   if (antes.error !== dato) run('INSERT INTO avisos (created, texto) VALUES (?,?)', Date.now(), `Actualización: ${dato}`); asegura();
 } else process.exit(1);

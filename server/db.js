@@ -112,6 +112,17 @@ const MIGRATIONS = [
    CREATE TABLE metricas (dia TEXT NOT NULL, clave TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (dia, clave));
    CREATE TABLE registro (id INTEGER PRIMARY KEY, created INTEGER NOT NULL, quien TEXT NOT NULL, accion TEXT NOT NULL, detalle TEXT NOT NULL DEFAULT '');
    CREATE TABLE avisos (id INTEGER PRIMARY KEY, created INTEGER NOT NULL, texto TEXT NOT NULL, visto INTEGER NOT NULL DEFAULT 0);`,
+  // Claves de acceso y agentes conectados. "verificado": quien lleva la cuenta ha abierto un enlace mandado a su correo.
+  `ALTER TABLE users ADD COLUMN verificado INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE checkouts ADD COLUMN pendiente INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE subs ADD COLUMN aforo INTEGER;
+   ALTER TABLE subs ADD COLUMN neto INTEGER;
+   ALTER TABLE subs ADD COLUMN fin INTEGER NOT NULL DEFAULT 0;
+   CREATE TABLE claves (
+     id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, nombre TEXT NOT NULL, hash TEXT NOT NULL UNIQUE, pista TEXT NOT NULL,
+     permisos TEXT NOT NULL, cliente TEXT, created INTEGER NOT NULL, usada INTEGER, caduca INTEGER, refresco TEXT UNIQUE, caduca_refresco INTEGER);
+   CREATE INDEX claves_user ON claves(user_id);
+   CREATE TABLE oauth_clientes (id TEXT PRIMARY KEY, nombre TEXT NOT NULL, vuelta TEXT NOT NULL, created INTEGER NOT NULL);`,
 ];
 db.exec('CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)');
 for (let v = db.prepare('SELECT MAX(version) v FROM schema_version').get().v ?? 0; v < MIGRATIONS.length; v++) {
@@ -140,3 +151,15 @@ export const roomCode = () => {
     if (!get('SELECT 1 x FROM events WHERE code=?', c)) return c;
   }
 };
+
+// Lo que va por correo y no por cuenta. Si nadie ha confirmado que ese correo es suyo, los mensajes y el boletín pueden ser de otra persona y no se tocan.
+export const borraDatos = (u, suyo = true) => tx(() => {
+  if (suyo) {
+    for (const t of ['envios', 'contactos', 'mensajes']) run(`DELETE FROM ${t} WHERE email=?`, u.email);
+    run("UPDATE registro SET detalle=replace(detalle, ?, 'cuenta borrada') WHERE instr(detalle, ?)>0", u.email, u.email);
+  } else {
+    run("DELETE FROM envios WHERE email=? AND tipo NOT IN ('confirma','respuesta')", u.email);
+    run("DELETE FROM contactos WHERE email=? AND status='pendiente' AND origen IN ('registro','cuenta')", u.email);
+  }
+  run('DELETE FROM users WHERE id=?', u.id);
+});

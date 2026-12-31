@@ -9,7 +9,7 @@
 //   npm run admin -- borrar correo@bar.es              borra la cuenta y sus eventos (las fotos, en un día)
 //   npm run admin -- clientes                          lista de cuentas
 import { randomBytes } from 'node:crypto';
-import { all, asegura, get, run } from '../server/db.js';
+import { all, asegura, borraDatos, get, run } from '../server/db.js';
 import { setPassword } from '../server/auth.js';
 import { ACTIVE, PLANS } from '../server/plans.js';
 
@@ -43,7 +43,7 @@ if (['jefe', 'nojefe', 'sin2fa'].includes(cmd)) {
 } else if (cmd === 'borrar') {
   const u = user(), viva = all("SELECT id, status FROM subs WHERE user_id=? AND id NOT LIKE 'manual_%'", u.id).find((s) => ACTIVE.includes(s.status));
   if (viva && planId !== 'seguro') die(`Tiene la suscripción ${viva.id}. Cancélala antes en Stripe y repite la orden añadiendo "seguro" al final.`);
-  run('DELETE FROM users WHERE id=?', u.id);
+  borraDatos(u); asegura();
   console.log(`Cuenta borrada: ${u.email}`);
 } else if (cmd === 'clientes') {
   const l = all("SELECT u.email, u.name, u.created, (SELECT COUNT(*) FROM events WHERE user_id=u.id) n, (SELECT group_concat(plan || ' ' || status) FROM subs WHERE user_id=u.id) plan FROM users u ORDER BY created DESC");

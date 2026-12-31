@@ -110,6 +110,13 @@ npm run admin -- jefe tu@correo.es
 
 Los correos de publicidad exigen confirmación, llevan enlace de baja y salen por una cola (`server/marketing.js`). Las visitas se cuentan sin cookies.
 
+## API y agentes de IA
+
+- Cada cuenta crea claves en `/conexiones` y elige sus permisos: `leer`, `eventos`, `delicado` y, si es de administración, `admin-leer` y `admin`. Solo se guarda su huella.
+- API en `/api/v1`, descrita en `/desarrolladores` y en `/openapi.json`.
+- Servidor MCP en `/mcp`. Los agentes se conectan con OAuth (PKCE y registro automático) o con una clave.
+- `server/operaciones.js` es la única lista: de ella salen los permisos, las herramientas MCP y la documentación. Una ruta que no esté ahí no se puede usar con una clave. Al añadir una ruta de administración, añádela también; hay una prueba que lo comprueba.
+
 ## Móviles con mala conexión
 
 - El turno del pulsador es de quien pulsa antes, no de quien llega antes. El servidor mide la red de cada móvil y descuenta lo que tarda, con un tope de 250 ms para que nadie gane mintiendo.

@@ -1,16 +1,24 @@
-import { MARCA, PRUEBAS, TIPOS } from './catalogo.js';
+import { MARCA, number, PRUEBAS, TIPOS } from './catalogo.js';
 import { act, api, app, confirmar, euros, h, num, show, shrink, toast } from './comun.js';
 import { logo } from './marca.js';
 
 document.title = `Administración · ${MARCA}`;
 app.className = 'admin';
-const A = (u, body, m) => api(`/api/admin${u}`, body, m), me = await api('/api/yo');
+// Una respuesta que llega cuando ya se está en otra sección no se usa: pisaría lo que hay en pantalla.
+const A = async (u, body, m) => {
+  const mio = turno, nunca = () => new Promise(() => {});
+  try { const r = await api(`/api/admin${u}`, body, m); return mio === turno ? r : nunca(); } catch (e) { if (mio === turno) throw e; return nunca(); }
+};
+const me = await api('/api/yo');
 const dia = (t) => (t ? new Date(t).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const hora = (t) => (t ? new Date(t).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
 const mega = (b) => (b > 1e9 ? `${(b / 1e9).toLocaleString('es-ES', { maximumFractionDigits: 1 })} GB` : `${Math.round(b / 1e6)} MB`);
 const caja = h('section', { class: 'vista-admin', id: 'vista', tabindex: -1 });
 
 let sinGuardar = () => false, aqui = '', turno = 0;
+// Avisa antes de perder lo escrito en un formulario. Devuelve cómo decir que ya está guardado, o que hay algo nuevo.
+const vigila = (f) => { let sucio = false; const pon = (x) => () => { sucio = x; }; f.addEventListener('input', pon(true)); sinGuardar = () => sucio; return { guardado: pon(false), tocado: pon(true) }; };
+const salir = async () => !sinGuardar() || confirmar('¿Salir sin guardar?', 'Perderás los cambios que no has guardado.', 'Salir');
 
 // ---------- piezas ----------
 const est = (t, cls = '') => h('span', { class: `estado ${cls}` }, t);
@@ -75,11 +83,12 @@ const V = {
   },
 
   async ventas(_, pag = 0) {
-    const [r, planesV] = await Promise.all([A(`/ventas?pag=${pag}`), A('/planes')]), n = (k) => r.nombres[k] || k;
+    const [r, planesV] = await Promise.all([A(`/ventas?pag=${pag}`), A('/planes')]), n = (k) => r.nombres[k] || k, hueco = h('div');
     pon(titulo('Ventas', h('a', { class: 'btn chico', href: '/api/admin/ventas.csv', download: true }, 'Descargar todo')), !r.paymentsOn && h('p', { class: 'nota' }, 'Los cobros no están activados. Faltan las claves de Stripe en el fichero de ajustes del servidor.'),
-      tarjeta('Pagos', tabla(['Fecha', 'Cliente', 'Plan', 'Importe', 'Factura'], r.pagos.map((p) => [dia(p.created), p.user_id ? h('a', { href: `#clientes/${p.user_id}` }, p.email) : 'Cuenta borrada', n(p.plan), h('span', {}, euros(p.importe), p.devuelto > 0 && h('small', {}, `Devuelto: ${euros(p.devuelto)}`)), p.factura ? h('a', { href: p.factura, target: '_blank', rel: 'noopener' }, 'Ver') : ''])), paginas(r, pag, act(async (p) => V.ventas(_, p))), h('p', { class: 'suave' }, 'Se apuntan solos cuando Stripe confirma el pago. Para devolver dinero, hazlo en Stripe y aquí se verá.')),
-      tarjeta('Suscripciones', tabla(['Cliente', 'Plan', 'Importe', 'Estado', ''], r.subs.map((s) => [h('a', { href: `#clientes/${s.user_id}` }, s.email), n(s.plan), s.id.startsWith('manual_') ? 'A mano' : `${euros(s.importe ?? 0)} al ${s.cada === 'year' ? 'año' : 'mes'}`, est(ESTADOS[s.status] || s.status, s.status === 'active' ? 'open' : 'ojo'), !s.id.startsWith('manual_') && r.paymentsOn && boton('Cancelar', () => conClave('¿Cancelar esta suscripción?', `${s.email} seguirá con el plan hasta el final del periodo que ya ha pagado, y no se le cobrará más.`, 'Sí, cancelar', async (password) => { await A(`/subs/${s.id}/cancelar`, { password }); toast('Cancelada a final de periodo.'); })) || '']))),
-      r.paymentsOn && await cuponera(), precios(planesV));
+      tarjeta('Pagos', tabla(['Fecha', 'Cliente', 'Plan', 'Importe', 'Factura'], r.pagos.map((p) => [dia(p.created), p.user_id ? h('a', { href: `#clientes/${p.user_id}` }, p.email) : 'Cuenta borrada', n(p.plan), h('span', {}, euros(p.importe), p.devuelto > 0 && h('small', {}, `Devuelto: ${euros(p.devuelto)}`)), p.factura ? h('a', { href: p.factura, target: '_blank', rel: 'noopener' }, 'Ver') : ''])), paginas(r, pag, act(async (p) => { if (await salir()) await V.ventas(_, p); })), h('p', { class: 'suave' }, 'Se apuntan solos cuando Stripe confirma el pago. Para devolver dinero, hazlo en Stripe y aquí se verá.')),
+      tarjeta('Suscripciones', tabla(['Cliente', 'Plan', 'Importe', 'Estado', ''], r.subs.map((s) => [h('a', { href: `#clientes/${s.user_id}` }, s.email), n(s.plan), s.id.startsWith('manual_') ? 'A mano' : `${euros(s.importe ?? 0)} al ${s.cada === 'year' ? 'año' : 'mes'}`, est(ESTADOS[s.status] || s.status, s.status === 'active' ? 'open' : 'ojo'), !s.id.startsWith('manual_') && r.paymentsOn && (s.fin ? est('Ya cancelada') : boton('Cancelar', () => ventana('¿Cancelar esta suscripción?', [h('p', {}, `No se le cobrará más a ${s.email}.`), campo('Cuándo', elige([['', 'Al final del periodo que ya ha pagado'], ['1', 'Ahora mismo']], '', { name: 'ya' }), 'Ahora mismo no devuelve dinero: eso se hace en Stripe.'), campo('Tu contraseña', h('input', { name: 'password', type: 'password', required: true, autocomplete: 'current-password' }))], 'Sí, cancelar', async (f) => { await A(`/subs/${s.id}/cancelar`, { password: f.password.value, ya: f.ya.value === '1' }); toast('Cancelada.'); }))) || '']))),
+      hueco, precios(planesV));
+    if (r.paymentsOn) hueco.replaceWith(await cuponera()); // los cupones se piden a Stripe y pueden tardar
   },
 
   async blog(ficha) {
@@ -89,18 +98,19 @@ const V = {
   },
 
   async web() {
-    const w = await A('/web'), dudas = h('div', { class: 'pila' }), par = ([q, a] = ['', '']) => { const x = h('div', { class: 'duda pila corta' }, h('input', { value: q, maxlength: 200, placeholder: 'Pregunta', 'aria-label': 'Pregunta' }), h('textarea', { rows: 2, maxlength: 1200, placeholder: 'Respuesta', 'aria-label': 'Respuesta' }), h('div', { class: 'fila' }, h('button', { type: 'button', class: 'btn chico', onclick: () => x.previousSibling?.before(x) }, 'Subir'), h('button', { type: 'button', class: 'btn chico', onclick: () => x.remove() }, 'Quitar'))); x.querySelector('textarea').value = a; return x; };
+    const w = await A('/web'), dudas = h('div', { class: 'pila' }), par = ([q, a] = ['', '']) => { const x = h('div', { class: 'duda pila corta' }, h('input', { value: q, maxlength: 200, placeholder: 'Pregunta', 'aria-label': 'Pregunta' }), h('textarea', { rows: 2, maxlength: 1200, placeholder: 'Respuesta', 'aria-label': 'Respuesta' }), h('div', { class: 'fila' }, h('button', { type: 'button', class: 'btn chico', onclick: () => { x.previousSibling?.before(x); ojo.tocado(); } }, 'Subir'), h('button', { type: 'button', class: 'btn chico', onclick: () => { x.remove(); ojo.tocado(); } }, 'Quitar'))); x.querySelector('textarea').value = a; return x; };
     dudas.append(...w.dudas.map(par));
     const t = (k, n, nota, max = 200) => campo(n, h('input', { name: k, value: w[k], maxlength: max }), nota), f = h('form', { class: 'pila', onsubmit: act(async () => {
       const v = Object.fromEntries(new FormData(f)); v.altas = f.altas.checked; v.dudas = [...dudas.children].map((x) => [x.querySelector('input').value, x.querySelector('textarea').value]);
-      await A('/web', v, 'PUT'); toast('Guardado. Ya se ve en la web.');
+      await A('/web', v, 'PUT'); ojo.guardado(); toast('Guardado. Ya se ve en la web.');
     }) },
     tarjeta('Portada', t('titular', 'Titular'), campo('Texto de debajo', (() => { const x = h('textarea', { name: 'bajada', rows: 3, maxlength: 400 }); x.value = w.bajada; return x; })()), t('boton', 'Botón principal')),
     tarjeta('Franja de aviso', t('aviso', 'Mensaje', 'Sale arriba en toda la web. Vacío, no sale.'), t('avisoEnlace', 'Enlace', 'Opcional. Por ejemplo /precios')),
-    tarjeta('Preguntas de la portada', dudas, h('button', { type: 'button', class: 'btn', onclick: () => dudas.append(par()) }, 'Añadir pregunta')),
+    tarjeta('Preguntas de la portada', dudas, h('button', { type: 'button', class: 'btn', onclick: () => { dudas.append(par()); ojo.tocado(); } }, 'Añadir pregunta')),
     tarjeta('Redes sociales', h('p', { class: 'suave' }, 'La dirección completa. Salen en el pie las que rellenes.'), ...['instagram', 'tiktok', 'facebook', 'linkedin', 'whatsapp'].map((k) => t(k, k[0].toUpperCase() + k.slice(1)))),
     tarjeta('Buscadores', t('verificaGoogle', 'Código de Google Search Console', 'Solo el contenido de la etiqueta. Después manda allí la dirección /sitemap.xml'), t('verificaBing', 'Código de Bing Webmaster Tools')),
     tarjeta('Cuentas nuevas', h('label', { class: 'casilla' }, h('input', { type: 'checkbox', name: 'altas', checked: w.altas }), h('span', {}, 'Se pueden crear cuentas', h('small', {}, 'Si lo quitas, quien ya tiene cuenta sigue entrando.')))), h('div', { class: 'guardar' }, h('button', { class: 'btn fuerte' }, 'Guardar cambios')));
+    const ojo = vigila(f);
     pon(titulo('Textos de la web', h('a', { class: 'btn chico', href: '/', target: '_blank' }, 'Ver la web')), f);
   },
 
@@ -151,25 +161,26 @@ const planes = (t) => (t || '').split(',').filter(Boolean).map((k) => est(k[0].t
 const fase = (e) => (e.vivo ? est('En juego', 'open') : e.phase === 'end' ? est('Terminado') : e.phase === 'lobby' ? est('Sin empezar') : est('A medias', 'ojo'));
 
 // ---------- ficha de cliente ----------
-async function cliente(id) {
-  const [u, P] = await Promise.all([A(`/clientes/${id}`), A('/planes')]), otra = () => cliente(id), notas = h('textarea', { rows: 4, maxlength: 4000, 'aria-label': 'Notas' }); notas.value = u.notas;
+async function cliente(id, escrito) {
+  const [u, P] = await Promise.all([A(`/clientes/${id}`), A('/planes')]), otra = () => cliente(id, notas.value), notas = h('textarea', { rows: 4, maxlength: 4000, 'aria-label': 'Notas' }); notas.value = escrito ?? u.notas;
+  let guardadas = u.notas; sinGuardar = () => notas.value !== guardadas;
   const manual = (k) => u.subs.some((s) => s.id.startsWith('manual_') && s.plan === k && s.status === 'active');
   pon(h('a', { href: '#clientes' }, 'Todos los clientes'), titulo(u.name, u.suspendido && est('Suspendida', 'ojo'), u.rol === 'admin' && est('Administración')),
     h('p', {}, h('a', { href: `mailto:${u.email}` }, u.email), `. Desde el ${dia(u.created)}. Llegó por: ${u.origen || 'sin dato'}. Correos: ${{ activo: 'los recibe', pendiente: 'falta que confirme', baja: 'se dio de baja' }[u.boletin] || 'no los ha pedido'}.`),
     h('div', { class: 'dos' }, tarjeta('Planes', u.subs.length > 0 && tabla(['Plan', 'Estado', 'Importe'], u.subs.map((s) => [P[s.plan]?.name || s.plan, est(ESTADOS[s.status] || s.status, s.status === 'active' ? 'open' : ''), s.id.startsWith('manual_') ? 'A mano' : `${euros(s.importe ?? 0)} al ${s.cada === 'year' ? 'año' : 'mes'}`])),
       h('p', { class: 'suave' }, 'Actívalo a mano si te paga por transferencia o se lo quieres regalar.'), h('div', { class: 'fila' }, Object.entries(P).filter(([, p]) => p.mode === 'subscription').map(([k, p]) => boton(`${manual(k) ? 'Quitar' : 'Activar'} ${p.name}`, async () => { await A(`/clientes/${id}/plan`, { plan: k, activo: !manual(k) }); await otra(); })))),
-    tarjeta('Notas internas', notas, h('div', {}, boton('Guardar notas', async () => { await A(`/clientes/${id}`, { notas: notas.value }, 'PATCH'); toast('Guardado.'); })))),
+    tarjeta('Notas internas', notas, h('div', {}, boton('Guardar notas', async () => { await A(`/clientes/${id}`, { notas: notas.value }, 'PATCH'); guardadas = notas.value; toast('Guardado.'); })))),
     tarjeta('Pagos', tabla(['Fecha', 'Plan', 'Importe', 'Factura'], u.pagos.map((p) => [dia(p.created), P[p.plan]?.name || p.plan, h('span', {}, euros(p.importe), p.devuelto > 0 && h('small', {}, `Devuelto: ${euros(p.devuelto)}`)), p.factura ? h('a', { href: p.factura, target: '_blank', rel: 'noopener' }, 'Ver') : '']), 'Aún no ha pagado nada.')),
     tarjeta('Eventos', tabla(['Evento', 'Tipo', 'Código', 'Creado', 'Participantes', 'Estado'], u.lista.map((e) => [h('a', { href: `#eventos/${e.id}` }, e.title), TIPOS[e.kind]?.short, e.code, dia(e.created), `${e.players} de ${e.capacity}`, fase(e)]), 'Aún no ha montado ninguno.')),
     tarjeta('Cuenta', h('div', { class: 'fila' }, boton('Mandar enlace para cambiar la contraseña', async () => { await A(`/clientes/${id}/clave`, {}); toast('Enviado.'); }),
       u.rol !== 'admin' && boton(u.suspendido ? 'Reactivar' : 'Suspender', async () => { if (u.suspendido || await confirmar('¿Suspender esta cuenta?', 'No podrá entrar y sus concursos dejarán de funcionar. Se puede deshacer. La suscripción de Stripe, si tiene, se sigue cobrando hasta que la canceles.', 'Sí, suspender')) { await A(`/clientes/${id}`, { suspendido: !u.suspendido }, 'PATCH'); await otra(); } }),
-      u.rol !== 'admin' && boton('Borrar la cuenta', () => conClave('¿Borrar esta cuenta?', 'Se borran sus eventos, fotos y resultados. No se puede recuperar.', 'Sí, borrar', async (password) => { await A(`/clientes/${id}/borrar`, { password }); location.hash = '#clientes'; })))));
+      u.rol !== 'admin' && boton('Borrar la cuenta', () => conClave('¿Borrar esta cuenta?', 'Se borran sus eventos, fotos y resultados. No se puede recuperar.', 'Sí, borrar', async (password) => { await A(`/clientes/${id}/borrar`, { password }); sinGuardar = () => false; location.hash = '#clientes'; })))));
 }
 async function evento(id) {
   const e = await A(`/eventos/${id}`), otra = () => evento(id);
   pon(h('a', { href: '#eventos' }, 'Todos los eventos'), titulo(e.title, fase(e)), h('p', {}, `${TIPOS[e.kind]?.name}. Código ${e.code}. ${e.players} participantes, caben ${e.capacity}. Creado el ${dia(e.created)}.`),
     h('div', { class: 'fila' }, !['lobby', 'end'].includes(e.phase) && boton('Terminar ahora', async () => { if (await confirmar('¿Terminar este concurso?', 'Se cierra para todos los que estén jugando.', 'Sí, terminar')) { await A(`/eventos/${id}/terminar`, {}); await otra(); } }),
-      boton('Cambiar el aforo', () => ventana('Cambiar el aforo', [campo('Personas', h('input', { name: 'n', type: 'number', min: 0, max: 2000, value: e.capacity, required: true }), 'Nunca baja de lo que da su plan.')], 'Guardar', async (f) => { await A(`/eventos/${id}/aforo`, { aforo: f.n.value }); await otra(); })),
+      boton('Cambiar el aforo', () => ventana('Cambiar el aforo', [campo('Personas', h('input', { name: 'n', type: 'number', min: 0, max: 2000, value: e.capacity, required: true }), 'No puede ser menos de lo que tiene pagado.')], 'Guardar', async (f) => { await A(`/eventos/${id}/aforo`, { aforo: f.n.value }); await otra(); })),
       boton('Borrar', () => conClave('¿Borrar este evento?', 'Se borran sus preguntas, fotos y resultados. No se puede recuperar.', 'Sí, borrar', async (password) => { await A(`/eventos/${id}/borrar`, { password }); location.hash = '#eventos'; }))),
     tarjeta('Pruebas', tabla(['Tipo', 'Texto', 'Opciones', 'Foto'], e.items.map((i) => [PRUEBAS[i.type]?.name, i.text, (i.options || i.songs || []).join(', '), i.image ? h('img', { src: `/media/${i.image}`, alt: '', class: 'chica' }) : '']))),
     tarjeta('Lo que han mandado los invitados', tabla(['De', 'Texto', 'Foto', 'Estado'], e.contribs.map((c) => [c.author, c.text, c.media ? h('a', { href: `/media/${c.media}`, target: '_blank' }, h('img', { src: `/media/${c.media}`, alt: '', class: 'chica' })) : '', c.status === 'approved' ? 'En pantalla' : 'Sin aprobar']))), e.nombres.length > 0 && tarjeta('Nombres de participantes', h('p', {}, e.nombres.join(', '))));
@@ -178,18 +189,21 @@ async function evento(id) {
 // ---------- precios y cupones ----------
 function precios(P) {
   const f = h('form', { class: 'tarjeta pila', id: 'precios', onsubmit: act(async () => {
-    const c = (n) => Math.round(Number(String(f.elements[n]?.value || 0).replace(',', '.')) * 100);
-    await A('/planes', Object.fromEntries(Object.keys(P).map((k) => [k, { name: f.elements[`${k}-name`].value, price: c(`${k}-price`), anual: c(`${k}-anual`), capacity: f.elements[`${k}-cap`].value, blurb: f.elements[`${k}-blurb`].value, oculto: !f.elements[`${k}-si`].checked }])), 'PUT'); toast('Guardado. Ya se ve en la web.');
+    const c = (n) => { const t = (f.elements[n]?.value || '').trim(), v = t ? number(t) : 0; if (v === null) throw new Error('Revisa los precios. Escribe, por ejemplo, 1.250,50'); return Math.round(v * 100); };
+    await A('/planes', Object.fromEntries(Object.keys(P).map((k) => [k, { name: f.elements[`${k}-name`].value, price: c(`${k}-price`), anual: c(`${k}-anual`), capacity: f.elements[`${k}-cap`].value, blurb: f.elements[`${k}-blurb`].value, oculto: !f.elements[`${k}-si`].checked }])), 'PUT');
+    const n = await A('/planes'), nuevo = precios(n); f.replaceWith(nuevo); toast('Guardado. Ya se ve en la web.');
   }) }, h('h2', {}, 'Planes y precios'), h('p', { class: 'suave' }, 'Precios finales, con impuestos incluidos. Quien ya tiene una suscripción sigue pagando lo que contrató.'),
   Object.entries(P).map(([k, p]) => h('fieldset', { class: 'plan-editor' }, h('legend', {}, p.name), h('div', { class: 'campos' }, campo('Nombre', h('input', { name: `${k}-name`, value: p.name, maxlength: 40, required: true })), campo(p.mode === 'payment' ? 'Precio por evento (€)' : 'Precio al mes (€)', h('input', { name: `${k}-price`, inputmode: 'decimal', value: String(p.price / 100).replace('.', ','), required: true })), p.mode === 'subscription' && campo('Precio al año (€)', h('input', { name: `${k}-anual`, inputmode: 'decimal', value: String(p.anual / 100).replace('.', ',') }), '0 para no ofrecerlo'), campo('Personas', h('input', { name: `${k}-cap`, type: 'number', min: 11, max: 2000, value: p.capacity, required: true }))),
     campo('Descripción corta', h('input', { name: `${k}-blurb`, value: p.blurb, maxlength: 160 })), h('label', { class: 'casilla' }, h('input', { type: 'checkbox', name: `${k}-si`, checked: !p.oculto }), h('span', {}, 'A la venta')))), h('div', {}, h('button', { class: 'btn fuerte' }, 'Guardar precios')));
-  return f;
+  vigila(f); return f;
 }
 async function cuponera() {
   let l; try { l = await A('/cupones'); } catch (e) { return tarjeta('Cupones', h('p', { class: 'error' }, e.message)); }
-  return tarjeta('Cupones', h('div', {}, boton('Crear un cupón', () => ventana('Cupón nuevo', [campo('Código', h('input', { name: 'code', required: true, maxlength: 30, pattern: '[A-Za-z0-9]{3,30}', placeholder: 'VERANO20' }), 'Letras y números, sin espacios'), h('div', { class: 'par' }, campo('Descuento', h('input', { name: 'valor', type: 'number', min: 1, required: true })), campo('En', elige([['porciento', '%'], ['importe', 'euros']], 'porciento', { name: 'tipo' }))),
-    campo('En las suscripciones, vale para', elige([['once', 'El primer cobro'], ['repeating', 'Varios meses'], ['forever', 'Siempre']], 'once', { name: 'dura' })), campo('Cuántos meses', h('input', { name: 'meses', type: 'number', min: 1, max: 36, value: 3 }), 'Solo si has elegido varios meses'), h('div', { class: 'par' }, campo('Máximo de usos', h('input', { name: 'max', type: 'number', min: 1 }), 'Opcional'), campo('Caduca', h('input', { name: 'caduca', type: 'date' }), 'Opcional'))], 'Crear', async (f) => { await A('/cupones', Object.fromEntries(new FormData(f))); toast('Cupón creado.'); V.ventas(); }))),
-  tabla(['Código', 'Descuento', 'Usos', 'Caduca', ''], l.map((c) => [h('strong', {}, c.code), `${c.porciento ? `${c.porciento} %` : euros(c.importe)}${{ once: ', un cobro', repeating: `, ${c.meses} meses`, forever: ', siempre' }[c.dura]}`, `${c.usos}${c.max ? ` de ${c.max}` : ''}`, c.caduca ? dia(c.caduca) : 'No', boton(c.activo ? 'Desactivar' : 'Activar', async () => { await A(`/cupones/${c.id}`, { activo: !c.activo, code: c.code }); V.ventas(); })]), 'Todavía no hay cupones. Se escriben en la página de pago.'));
+  const otra = async () => c.replaceWith(await cuponera());
+  const c = tarjeta('Cupones', h('div', {}, boton('Crear un cupón', () => ventana('Cupón nuevo', [campo('Código', h('input', { name: 'code', required: true, maxlength: 30, pattern: '[A-Za-z0-9]{3,30}', placeholder: 'VERANO20' }), 'Letras y números, sin espacios'), h('div', { class: 'par' }, campo('Descuento', h('input', { name: 'valor', type: 'number', min: 1, required: true })), campo('En', elige([['porciento', '%'], ['importe', 'euros']], 'porciento', { name: 'tipo' }))),
+    campo('En las suscripciones, vale para', elige([['once', 'El primer cobro'], ['repeating', 'Varios meses'], ['forever', 'Siempre']], 'once', { name: 'dura' })), campo('Cuántos meses', h('input', { name: 'meses', type: 'number', min: 1, max: 36, value: 3 }), 'Solo si has elegido varios meses'), h('div', { class: 'par' }, campo('Máximo de usos', h('input', { name: 'max', type: 'number', min: 1 }), 'Opcional'), campo('Caduca', h('input', { name: 'caduca', type: 'date' }), 'Opcional'))], 'Crear', async (f) => { await A('/cupones', Object.fromEntries(new FormData(f))); toast('Cupón creado.'); await otra(); }))),
+  tabla(['Código', 'Descuento', 'Usos', 'Caduca', ''], l.map((c) => [h('strong', {}, c.code), `${c.porciento ? `${c.porciento} %` : euros(c.importe)}${{ once: ', un cobro', repeating: `, ${c.meses} meses`, forever: ', siempre' }[c.dura]}`, `${c.usos}${c.max ? ` de ${c.max}` : ''}`, c.caduca ? dia(c.caduca) : 'No', boton(c.activo ? 'Desactivar' : 'Activar', async () => { await A(`/cupones/${c.id}`, { activo: !c.activo, code: c.code }); await otra(); })]), 'Todavía no hay cupones. Se escriben en la página de pago.'));
+  return c;
 }
 
 // ---------- blog ----------
@@ -203,7 +217,7 @@ async function editor(id) {
   const cuerpo = texto('body', 24, 100000), mete = (antes, despues = '', ej = '') => () => { const [i, j] = [cuerpo.selectionStart, cuerpo.selectionEnd], s = cuerpo.value.slice(i, j) || ej; cuerpo.setRangeText(antes + s + despues, i, j, 'end'); cuerpo.focus(); sucio = true; }, B = (n, ...x) => h('button', { type: 'button', class: 'btn chico', onclick: mete(...x) }, n);
   const guarda = async (status) => {
     const r = await A('/articulos', { ...a, ...Object.fromEntries(new FormData(f)), cover: a.cover, status, published: f.fecha.value ? new Date(f.fecha.value).getTime() : null });
-    a = { ...a, ...r, status }; sucio = false; f.slug.value = r.slug; if (id === 'nuevo') { history.replaceState(null, '', `#blog/${r.id}`); id = r.id; }
+    a = { ...a, ...r, status }; sucio = false; f.slug.value = r.slug; f.fecha.value = r.published ? aLocal(r.published) : ''; if (id === 'nuevo') { history.replaceState(null, '', `#blog/${r.id}`); id = r.id; }
     acciones(); return r;
   };
   const pie = h('div', { class: 'guardar fila' }), acciones = () => pie.replaceChildren(...[boton(a.status === 'publicado' ? 'Guardar cambios' : 'Publicar', async () => { const r = await guarda('publicado'); toast(r.published > Date.now() ? `Se publicará el ${hora(r.published)}.` : 'Publicado.'); }, 'fuerte'), boton(a.status === 'publicado' ? 'Retirar a borrador' : 'Guardar borrador', async () => { await guarda('borrador'); toast('Guardado como borrador.'); }, ''), a.id && h('a', { class: 'btn', href: `/admin/previa/${a.id}`, target: '_blank' }, 'Vista previa'), a.id && boton('Borrar', async () => { if (await confirmar('¿Borrar este artículo?', 'Si está publicado, desaparece de la web.')) { await A(`/articulos/${a.id}`, null, 'DELETE'); sucio = false; location.hash = '#blog'; } }, '')].filter(Boolean));
@@ -220,16 +234,17 @@ async function editor(id) {
 async function campana(id) {
   const m = await A('/marketing'), c = id === 'nueva' ? { subject: '', segment: 'todos', body: 'Hola, {nombre}:\n\n\n\n**[Ver más](/)**', status: 'borrador' } : await A(`/campanas/${id}`), fija = c.status !== 'borrador', cuerpo = h('textarea', { name: 'body', rows: 14, maxlength: 50000, required: true, disabled: fija }), marco = h('iframe', { class: 'vista-correo', title: 'Vista previa del correo', sandbox: '' });
   cuerpo.value = c.body; let reloj;
-  const ve = async () => { await A('/campanas/vista', { subject: f.subject.value, body: cuerpo.value }); marco.src = `/admin/correo?${Date.now()}`; }, guarda = async () => { const r = await A('/campanas', { id: c.id, subject: f.subject.value, body: cuerpo.value, segment: f.segment.value }); if (!c.id) { c.id = r.id; history.replaceState(null, '', `#marketing/${r.id}`); } return r.id; };
+  const ve = async () => { await A('/campanas/vista', { subject: f.subject.value, body: cuerpo.value }); marco.src = `/admin/correo?${Date.now()}`; }, guarda = async () => { const r = await A('/campanas', { id: c.id, subject: f.subject.value, body: cuerpo.value, segment: f.segment.value }); ojo.guardado(); if (!c.id) { c.id = r.id; history.replaceState(null, '', `#marketing/${r.id}`); } return r.id; };
   const quienes = () => m.segmentos.find((s) => s.k === f.segment.value);
   const f = h('form', { class: 'pila', onsubmit: (e) => e.preventDefault(), oninput: () => { clearTimeout(reloj); reloj = setTimeout(() => ve().catch(() => {}), 500); } }, campo('Asunto', h('input', { name: 'subject', value: c.subject, maxlength: 150, required: true, disabled: fija })), campo('Para quién', elige(m.segmentos.map((s) => [s.k, `${s.n} (${s.cuantos})`]), c.segment, { name: 'segment', disabled: fija }), 'Solo cuentan quienes han aceptado recibir correos.'),
     campo('Correo', cuerpo, '{nombre} se cambia por el de cada persona. Un enlace solo y en negrita se convierte en botón. El enlace para darse de baja se añade siempre.'),
     !fija && h('div', { class: 'fila' }, boton('Guardar borrador', async () => { await guarda(); toast('Guardado.'); }, ''), boton('Mandarme una prueba', async () => { await A(`/campanas/${await guarda()}/prueba`, {}); toast(`Enviada a ${me.email}.`); }, ''),
       boton('Programar', async () => { const i = await guarda(); ventana('Programar el envío', [campo('Cuándo', h('input', { name: 'd', type: 'datetime-local', required: true }))], 'Programar', async (x) => { await A(`/campanas/${i}/enviar`, { cuando: new Date(x.d.value).getTime() }); location.hash = '#marketing'; }); }, ''),
       boton('Enviar ahora', async () => { const i = await guarda(), q = quienes(); if (await confirmar(`¿Enviar a ${q.cuantos} ${q.cuantos === 1 ? 'persona' : 'personas'}?`, `Grupo: ${q.n}. Una vez enviado no se puede deshacer.`, 'Sí, enviar')) { await A(`/campanas/${i}/enviar`, {}); toast('Enviando.'); location.hash = '#marketing'; } }, 'fuerte')));
+  const ojo = vigila(f);
   pon(h('a', { href: '#marketing' }, 'Marketing'), titulo(id === 'nueva' ? 'Campaña nueva' : 'Campaña'), h('div', { class: 'dos' }, f, marco)); await ve();
 }
-const autoEditor = (a) => { const t = h('textarea', { name: 'texto', rows: 12, required: true }); t.value = a.texto; ventana(a.nombre, [h('p', { class: 'suave' }, a.cuando), h('label', { class: 'casilla' }, h('input', { type: 'checkbox', name: 'activo', checked: a.activo }), h('span', {}, 'Activo')), campo('Asunto', h('input', { name: 'asunto', value: a.asunto, maxlength: 150, required: true })), campo('Texto', t, 'Puedes usar {nombre} y, en el de después del evento, {evento}. Vacío vuelve al original.')], 'Guardar', async (f) => { await A(`/autos/${a.k}`, { activo: f.activo.checked, asunto: f.asunto.value, texto: t.value }, 'PUT'); toast('Guardado.'); V.marketing(); }, true); };
+const autoEditor = (a) => { const t = h('textarea', { name: 'texto', rows: 12 }); t.value = a.texto; ventana(a.nombre, [h('p', { class: 'suave' }, a.cuando), h('label', { class: 'casilla' }, h('input', { type: 'checkbox', name: 'activo', checked: a.activo }), h('span', {}, 'Activo')), campo('Asunto', h('input', { name: 'asunto', value: a.asunto, maxlength: 150 }), 'Vacío vuelve al original.'), campo('Texto', t, 'Puedes usar {nombre} y, en el de después del evento, {evento}. Vacío vuelve al original.')], 'Guardar', async (f) => { await A(`/autos/${a.k}`, { activo: f.activo.checked, asunto: f.asunto.value, texto: t.value }, 'PUT'); toast('Guardado.'); V.marketing(); }, true); };
 async function contactos(pag = 0, q = '') {
   const c = h('section', { class: 'tarjeta pila' }), ir = async (p, b) => { const r = await A(`/contactos?pag=${p}&q=${encodeURIComponent(b)}`); c.replaceChildren(...[h('div', { class: 'cabeza' }, h('h2', {}, 'Contactos'), h('a', { class: 'btn chico', href: '/api/admin/contactos.csv', download: true }, 'Descargar')), h('form', { class: 'busca fila', onsubmit: act(async (e) => ir(0, e.target.q.value)) }, h('input', { name: 'q', type: 'search', value: b, placeholder: 'Buscar correo', 'aria-label': 'Buscar correo' }), h('button', { class: 'btn' }, 'Buscar')),
     tabla(['Correo', 'Estado', 'Se apuntó en', 'Desde', ''], r.lista.map((x) => [x.email, est({ activo: 'Recibe', pendiente: 'Sin confirmar', baja: 'De baja' }[x.status], x.status === 'activo' ? 'open' : ''), x.origen, dia(x.created), boton('Borrar', async () => { if (await confirmar(`¿Borrar ${x.email}?`, 'Se borra también su baja, si la pidió: si vuelve a apuntarse, volverá a recibir correos.')) { await A(`/contactos/${x.id}`, null, 'DELETE'); await ir(p, b); } })])), paginas(r, p, act(async (n) => ir(n, b)))].filter(Boolean)); };
@@ -246,10 +261,10 @@ const segundoPaso = () => tarjeta('Segundo paso para entrar', h('p', {}, me.totp
 
 // ---------- navegación ----------
 const MENU = [['resumen', 'Resumen'], ['clientes', 'Clientes'], ['eventos', 'Eventos'], ['ventas', 'Ventas y precios'], ['marketing', 'Marketing'], ['visitas', 'Visitas'], ['blog', 'Blog'], ['web', 'Textos de la web'], ['opiniones', 'Opiniones'], ['mensajes', 'Mensajes'], ['sistema', 'Sistema']];
-const menu = h('nav', { class: 'menu-admin', 'aria-label': 'Administración' }, MENU.map(([k, n]) => h('a', { href: `#${k}` }, n)));
+const menu = h('nav', { class: 'menu-admin', 'aria-label': 'Administración' }, MENU.map(([k, n]) => h('a', { href: `#${k}` }, n)), h('a', { href: '/conexiones' }, 'API y agentes'));
 async function ir() {
   if (location.hash === aqui && turno) return;
-  if (sinGuardar()) { const va = location.hash; history.replaceState(null, '', aqui); if (!(await confirmar('¿Salir sin guardar?', 'Perderás los cambios de este artículo.', 'Salir'))) return; sinGuardar = () => false; history.pushState(null, '', va); }
+  if (sinGuardar()) { const va = location.hash; history.replaceState(null, '', aqui); if (!(await salir())) return; sinGuardar = () => false; history.pushState(null, '', va); }
   sinGuardar = () => false; aqui = location.hash; const mio = ++turno;
   const [k, id] = location.hash.slice(1).split('/'), v = Object.hasOwn(V, k) ? k : 'resumen';
   for (const a of menu.children) { if (a.hash === `#${v}`) { a.setAttribute('aria-current', 'page'); a.scrollIntoView({ block: 'nearest', inline: 'center' }); } else a.removeAttribute('aria-current'); }

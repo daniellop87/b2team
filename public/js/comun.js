@@ -33,7 +33,7 @@ export function conFoco(root, draw, respaldo) {
   if (t?.disabled) t = t.parentNode.querySelector('button:not(:disabled)');
   (t || (respaldo && root.querySelector(respaldo)))?.focus({ preventScroll: true });
 }
-export const euros = (c) => `${(c / 100).toLocaleString('es-ES')} €`;
+export const euros = (c) => `${(c / 100).toLocaleString('es-ES', { minimumFractionDigits: c % 100 ? 2 : 0 })} €`;
 
 // Viste un elemento con el tema del evento.
 export function vestir(el, look) {
@@ -49,7 +49,7 @@ export async function api(url, body, method = body ? 'POST' : 'GET') {
   try { r = await fetch(url, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body && JSON.stringify(body) }); }
   catch { throw new Error('No hay conexión. Comprueba el wifi o los datos.'); }
   const data = await r.json().catch(() => ({}));
-  if (r.status === 401 && !location.pathname.startsWith('/entrar')) { location.href = `/entrar?volver=${encodeURIComponent(location.pathname)}`; return new Promise(() => {}); }
+  if (r.status === 401 && !location.pathname.startsWith('/entrar')) { location.href = `/entrar?volver=${encodeURIComponent(location.pathname + location.search)}`; return new Promise(() => {}); }
   if (!r.ok) throw Object.assign(new Error(data.error || 'Algo ha fallado. Prueba otra vez.'), { status: r.status });
   return data;
 }

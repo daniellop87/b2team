@@ -133,7 +133,17 @@ Lo que ha hecho se ve con:
 journalctl -u haz-pina-actualizar -n 50
 ```
 
-## 7. Día a día
+## 7. Gestionarlo con un agente de IA
+
+1. En Claude, abre los ajustes, entra en «Conectores», añade uno personalizado y pega `https://TU-DOMINIO/mcp`.
+2. Entra con tu cuenta de administración y marca qué puede hacer. Empieza por «Ver toda la plataforma» y añade lo demás cuando lo necesites.
+3. «Acciones delicadas» permite borrar, enviar campañas, contestar correos y cancelar suscripciones. Márcalo solo si vas a revisar cada acción antes de aceptarla: los mensajes y nombres los escribe gente de fuera y podrían intentar engañar al agente.
+
+Lo que cambie en la plataforma queda en «Sistema», en «Quién ha hecho qué», con el nombre de la conexión. Se quita desde `/conexiones`. Cambiar la contraseña quita todas las claves y agentes.
+
+## 8. Día a día
+
+Si ya vendías con una versión anterior al panel, ejecuta una vez `docker compose exec app npm run repasar`: apunta en «Ventas» los pagos de los últimos 30 días.
 
 Casi todo se hace desde `/admin`: clientes, ventas, precios, cupones, blog, campañas, mensajes y textos de la web. Desde el servidor también puedes hacer lo siguiente.
 
@@ -165,14 +175,14 @@ Usa un servicio de vigilancia que abra `https://hazpina.com/salud` cada pocos mi
 
 Las aplicaciones de Android y iPhone se preparan aparte, cuando la web ya funciona: ver `APPS.md`.
 
-## 8. Darte a conocer
+## 9. Darte a conocer
 
 1. Da de alta la web en Google Search Console, pega su código en «Textos de la web» y manda allí la dirección `/sitemap.xml`.
 2. En «Visitas» hay un creador de enlaces. Usa uno distinto para cada anuncio, cartel o red social y verás cuál trae clientes.
 3. Antes de mandar una campaña, configura SPF, DKIM y DMARC con tu proveedor de correo y mira cuántos envíos al día permite. Si te pide ir más despacio, cambia `CORREOS_POR_MINUTO` en los ajustes.
 4. Las campañas solo llegan a quien ha pedido recibirlas y lo ha confirmado. No cargues listas compradas: es ilegal y estropea la reputación de tu correo.
 
-## 9. Antes de anunciarte
+## 10. Antes de anunciarte
 
 - Haz que un abogado revise los textos de `server/legal.js`. Describen lo que hace la aplicación, pero son una base, no asesoramiento legal.
 - Consulta la marca «Haz Piña» en la OEPM y regístrala si está libre.

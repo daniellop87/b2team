@@ -13,8 +13,12 @@ export const activeSub = (userId, plan) =>
 
 export function capacityOf(ev) {
   const sub = Object.entries(PLANS).find(([, p]) => p.mode === 'subscription' && p.kinds.includes(ev.kind));
-  return Math.max(FREE_CAPACITY, ev.capacity, sub && activeSub(ev.user_id, sub[0]) ? sub[1].capacity : 0);
+  // Si luego se baja el aforo del plan, quien ya lo tenía conserva el que contrató.
+  const suyo = sub && get(`SELECT MAX(COALESCE(aforo, 0)) a FROM subs WHERE user_id=? AND plan=? AND status IN (${ACTIVE.map(() => '?').join(',')})`, ev.user_id, sub[0], ...ACTIVE).a;
+  return Math.max(FREE_CAPACITY, ev.capacity, suyo ?? 0, sub && suyo !== null ? sub[1].capacity : 0);
 }
+// Apunta a cada suscripción el aforo vigente. Se llama al arrancar y justo antes de cambiar los planes.
+export const fijaAforos = () => { for (const [k, p] of Object.entries(PLANS)) if (p.mode === 'subscription') run('UPDATE subs SET aforo=? WHERE plan=? AND aforo IS NULL', p.capacity, k); };
 
 export async function stripe(method, path, params, version) {
   const q = params && new URLSearchParams(params), read = method === 'GET';
@@ -97,7 +101,7 @@ export async function checkout(user, planId, ev, base, anual = false) {
     if (sub) params[`subscription_data[metadata][${k}]`] = v;
   }
   const s = await withCustomer(user, (customer) => stripe('POST', 'checkout/sessions', { ...params, customer }));
-  run('INSERT INTO checkouts VALUES (?,?,?,?,?)', s.id, user.id, planId, ev?.id ?? null, Date.now());
+  run('INSERT INTO checkouts (id, user_id, plan, event_id, created) VALUES (?,?,?,?,?)', s.id, user.id, planId, ev?.id ?? null, Date.now());
   return s.url;
 }
 export const portal = async (user, base) => (await withCustomer(user, (customer) => stripe('POST', 'billing_portal/sessions', { customer, return_url: `${base}/panel` }))).url;
@@ -127,6 +131,8 @@ export function handleHook(event) {
     if (paid && plan.mode === 'payment' && !run('UPDATE events SET capacity=MAX(capacity, ?) WHERE id=? AND user_id=?', plan.capacity, m.event_id ?? '', m.user_id).changes)
       console.error(`COBRO SIN EVENTO: ${o.id}. Míralo en Stripe y devuélvelo.`);
     if (paid && plan.mode === 'payment') apunta({ id: o.id, user: m.user_id, plan: m.plan, evento: m.event_id, importe: o.amount_total ?? 0, intent: idDe(o.payment_intent), created: event.created });
+    // Los pagos lentos, como una domiciliación, tardan días: no se ha quedado a medias.
+    if (!paid && event.type === 'checkout.session.completed') run('UPDATE checkouts SET pendiente=1 WHERE id=?', o.id);
     // Una suscripción pagada sigue anotada hasta que llega su propio aviso, para que no se compre otra entretanto.
     if ((paid && plan.mode === 'payment') || /(expired|failed)$/.test(event.type)) run('DELETE FROM checkouts WHERE id=?', o.id);
   } else if (event.type === 'customer.subscription.created') {
@@ -139,7 +145,19 @@ export function handleHook(event) {
   }
   const precio = !session && o.items?.data?.[0]?.price;
   if (precio) run('UPDATE subs SET importe=?, cada=?, creada=COALESCE(creada, ?) WHERE id=?', precio.unit_amount, precio.recurring?.interval ?? 'month', o.start_date ?? o.created ?? event.created, o.id);
+  // Ya cancelada, pero con el periodo pagado sin terminar: no se va a cobrar más.
+  if (!session) run('UPDATE subs SET fin=? WHERE id=? AND updated<=?', o.cancel_at_period_end || o.cancel_at ? 1 : 0, o.id, event.created);
   if (alive) run('DELETE FROM checkouts WHERE user_id=? AND plan=?', m.user_id, m.plan);
+  if (precio && alive) return rebaja(o, precio.unit_amount);
+}
+// Lo que se cobra de verdad cada vez, con los cupones que duran siempre.
+function rebaja(o, importe) {
+  const l = [o.discount, ...(o.discounts || [])].filter(Boolean), pon = (ds) => {
+    const n = ds.map((d) => d.coupon).filter((c) => c?.duration === 'forever').reduce((s, c) => (c.percent_off ? s * (1 - c.percent_off / 100) : s - (c.amount_off || 0)), importe);
+    run('UPDATE subs SET neto=? WHERE id=?', Math.max(0, Math.round(n)), o.id);
+  };
+  if (!l.length || l.every((d) => d.coupon)) return pon(l);
+  if (paymentsOn) return stripe('GET', `subscriptions/${o.id}`, { 'expand[]': 'discounts' }, V).then((s) => pon((s.discounts || []).filter((d) => d.coupon))).catch((e) => console.error('Cupón sin apuntar:', e.message));
 }
 
 // ---------- libro de ventas: lo que enseña el panel de administración. Las facturas las guarda Stripe ----------

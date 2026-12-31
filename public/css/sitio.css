@@ -26,7 +26,7 @@ main > section { padding-top: var(--aire); } main > section.ancho > h2 { margin-
 @media (min-width: 1100px) { .hero > div { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: center; gap: 56px; } }
 #unirse { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 34px; padding-top: 22px; border-top: 2px solid #0c3a2d33; } #unirse label { font-weight: 700; margin-right: 8px; } #unirse input { width: 150px; text-transform: uppercase; border-color: var(--hoja); } #unirse input::placeholder { color: #6c7a73; } #unirse .error { flex-basis: 100%; color: #8c1c12; } #fallo:empty { display: none; }
 .demo { --ancho-tel: 212px; } .tipos { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 calc(var(--ancho-tel) + 14px) 14px 0; } .tipos button, .filtro button { border: 2px solid var(--hoja); background: none; border-radius: 99px; padding: 8px 16px; font-weight: 700; white-space: nowrap; } .tipos [aria-pressed=true], .filtro [aria-pressed=true] { background: var(--hoja); color: #fff; }
-.escenario { position: relative; padding: 0 calc(var(--ancho-tel) * .62) 72px 0; } #tele { box-shadow: 0 18px 46px #0c3a2d59; }
+.escenario { position: relative; padding: 0 calc(var(--ancho-tel) * .82) 72px 0; } #tele { box-shadow: 0 18px 46px #0c3a2d59; }
 .telefono { position: absolute; right: 0; bottom: 0; width: var(--ancho-tel); height: 430px; border-radius: 30px; border: 7px solid #0b1713; background: var(--fondo); color: var(--texto); overflow: hidden auto; scrollbar-width: none; box-shadow: 0 16px 40px #0007; } .telefono::-webkit-scrollbar { display: none; }
 .telefono .movil { min-height: 100%; padding: 12px 10px; gap: 10px; font-size: .84rem; } .telefono .paso h1 { font-size: calc(1.02rem * var(--k)); } .telefono .rombo { --a: 50px; } .telefono .respuestas button { min-height: 44px; padding: 5px 9px; font-size: .88rem; } .telefono .btn { font-size: .88rem; min-height: 40px; }
 .prueba { font-weight: 700; margin-top: 14px; }
@@ -70,3 +70,19 @@ main > .tope { padding-top: clamp(36px, 5vw, 72px); } .sitio .tope h1 { font-siz
 @supports not (aspect-ratio: 1) { .visor { background: none; } }
 
 @media (min-width: 900px) { .sitio { --aire: 112px; } } @media (min-width: 1440px) { .sitio { --lado: 72px; } }
+/* Documentación de la API */
+.api pre { overflow-x: auto; padding: 14px 16px; border-radius: 10px; background: #0c3a2d; color: #fff; font-size: 15px; line-height: 1.5; }
+.api code { font-family: ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.api pre code { overflow-wrap: normal; }
+.tabla-api { overflow-x: auto; }
+.tabla-api table { width: 100%; border-collapse: collapse; font-size: 16px; line-height: 1.45; }
+.tabla-api th, .tabla-api td { text-align: left; vertical-align: top; padding: 10px 12px 10px 0; border-bottom: 1px solid #d8e0d6; }
+.tabla-api td:first-child { width: 40%; }
+.tabla-api small { display: block; font-size: 14px; color: #4c6157; }
+@media (max-width: 640px) {
+  .tabla-api thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .tabla-api table, .tabla-api tbody, .tabla-api tr, .tabla-api td { display: block; }
+  .tabla-api td, .tabla-api td:first-child { width: auto; border: 0; padding: 2px 0; }
+  .tabla-api tr { padding: 12px 0; border-bottom: 1px solid #d8e0d6; }
+  .tabla-api td:last-child:before { content: 'Permiso: '; color: #4c6157; }
+}

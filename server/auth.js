@@ -49,6 +49,7 @@ export function useReset(token) {
 export async function setPassword(userId, pass) {
   run('UPDATE users SET pass=? WHERE id=?', await hashPassword(pass), userId);
   run('DELETE FROM auth_sessions WHERE user_id=?', userId);
+  run('DELETE FROM claves WHERE user_id=?', userId); // quien tuviera una clave tampoco sigue dentro
   run('DELETE FROM resets WHERE user_id=?', userId);
 }
 
@@ -61,10 +62,12 @@ export function claveIp(ip = '') {
 export function limiter(max, windowMs) {
   const hits = new Map();
   setInterval(() => { const now = Date.now(); for (const [k, h] of hits) if (h.reset < now) hits.delete(k); }, windowMs).unref();
-  return (key, cuanto = 1) => {
+  const suma = (key, cuanto = 1) => {
     const now = Date.now();
     let h = hits.get(key);
     if (!h || h.reset < now) hits.set(key, (h = { n: 0, reset: now + windowMs }));
     return (h.n += cuanto) <= max;
   };
+  suma.lleno = (key) => { const h = hits.get(key); return Boolean(h && h.reset >= Date.now() && h.n >= max); }; // mira sin contar
+  return suma;
 }

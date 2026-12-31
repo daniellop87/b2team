@@ -3,7 +3,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { all, get, id, run, tx } from './db.js';
 import { guarda, lee } from './ajustes.js';
 import { BASE, correoOn, enviar } from './correo.js';
-import { claveIp } from './auth.js';
+import { claveIp, limiter } from './auth.js';
 import { ACTIVE } from './plans.js';
 
 const H = 3600e3, DIA = 24 * H;
@@ -22,19 +22,26 @@ export const urlBaja = (email) => `${BASE}/${enlace('baja', email)}`;
 // ---------- cola de envío ----------
 const encola = (clave, email, tipo, datos = {}, campana = null) =>
   run('INSERT INTO envios (id, clave, email, campana, tipo, datos, cuando) VALUES (?,?,?,?,?,?,?) ON CONFLICT (clave, email) DO NOTHING', id(), clave, email, campana, tipo, JSON.stringify(datos), Date.now()).changes > 0;
+// Tres correos al día como mucho a una dirección que nadie ha confirmado, aunque se borre la cuenta y se vuelva a crear.
+const porCorreo = limiter(3, DIA);
+const sinConfirmar = (clave, email, tipo, datos) => (!porCorreo.lleno(email) && encola(clave, email, tipo, datos) ? porCorreo(email) : false);
 export const responde = (email, datos) => encola(`respuesta-${id()}`, email, 'respuesta', datos);
 
 // ---------- contactos: nadie recibe publicidad sin haberlo pedido y confirmado desde su correo ----------
-export function apunta(email, origen) {
+// "avisa": quien lo pide no ha demostrado que el correo es suyo. Se manda el enlace igualmente, sin contarle que ya estaba apuntado.
+export function apunta(email, origen, avisa) {
   const c = get('SELECT * FROM contactos WHERE email=?', email);
-  if (c?.status === 'activo') return;
+  if (c?.status === 'activo') { if (avisa) sinConfirmar(`confirma-${hoy()}`, email, 'confirma'); return; }
   if (c) run("UPDATE contactos SET status='pendiente', origen=?, created=? WHERE id=?", origen, Date.now(), c.id);
   else run("INSERT INTO contactos (id, email, status, origen, created) VALUES (?,?,'pendiente',?,?)", id(), email, origen, Date.now());
   // Una petición al día por dirección: nadie puede usar el formulario para molestar a otra persona.
-  encola(`confirma-${hoy()}`, email, 'confirma');
+  sinConfirmar(`confirma-${hoy()}`, email, 'confirma');
 }
-export const confirma = (email) => run("UPDATE contactos SET status='activo', confirmado=?, baja=NULL WHERE email=? AND status='pendiente'", Date.now(), email).changes > 0
-  || estadoContacto(email) === 'activo';
+export function confirma(email) {
+  run("UPDATE contactos SET status='activo', confirmado=?, baja=NULL WHERE email=? AND status='pendiente'", Date.now(), email);
+  run('UPDATE users SET verificado=1 WHERE email=?', email); // ha abierto un enlace que solo llega a ese buzón
+  return estadoContacto(email) === 'activo';
+}
 export function daBaja(email) {
   run("INSERT INTO contactos (id, email, status, origen, created, baja) VALUES (?,?,'baja','baja',?,?) ON CONFLICT (email) DO UPDATE SET status='baja', baja=excluded.baja", id(), email, Date.now(), Date.now());
   run("DELETE FROM envios WHERE email=? AND status='espera' AND tipo NOT IN ('confirma','bienvenida','respuesta')", email);
@@ -42,12 +49,14 @@ export function daBaja(email) {
 export const estadoContacto = (email) => get('SELECT status FROM contactos WHERE email=?', email)?.status || null;
 
 const VIVA = `EXISTS (SELECT 1 FROM subs s WHERE s.user_id=u.id AND s.status IN (${ACTIVE.map((x) => `'${x}'`).join(',')}))`;
+// Quien pagó antes de que hubiera libro de ventas se reconoce por el aforo de sus eventos o por su suscripción.
+export const PAGO = `(EXISTS (SELECT 1 FROM pagos p WHERE p.user_id=u.id) OR EXISTS (SELECT 1 FROM events e WHERE e.user_id=u.id AND e.capacity>0) OR EXISTS (SELECT 1 FROM subs s WHERE s.user_id=u.id AND s.id NOT LIKE 'manual_%') OR ${VIVA})`;
 export const SEGMENTOS = {
   todos: ['Todos los contactos', ''],
   sincuenta: ['Solo boletín, sin cuenta', 'AND u.id IS NULL'],
   sinevento: ['Con cuenta y sin ningún evento', 'AND u.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM events e WHERE e.user_id=u.id)'],
-  gratis: ['Con eventos y sin haber pagado', `AND EXISTS (SELECT 1 FROM events e WHERE e.user_id=u.id) AND NOT EXISTS (SELECT 1 FROM pagos p WHERE p.user_id=u.id) AND NOT ${VIVA}`],
-  clientes: ['Han pagado alguna vez', `AND (EXISTS (SELECT 1 FROM pagos p WHERE p.user_id=u.id) OR ${VIVA})`],
+  gratis: ['Con eventos y sin haber pagado', `AND EXISTS (SELECT 1 FROM events e WHERE e.user_id=u.id) AND NOT ${PAGO}`],
+  clientes: ['Han pagado alguna vez', `AND ${PAGO}`],
   suscritos: ['Con suscripción activa', `AND ${VIVA}`],
   bajas: ['Tuvieron suscripción y ya no', `AND EXISTS (SELECT 1 FROM subs s WHERE s.user_id=u.id) AND NOT ${VIVA}`],
   ...Object.fromEntries([['bar', 'bares'], ['boda', 'bodas'], ['cumple', 'cumpleaños'], ['despedida', 'despedidas'], ['empresa', 'empresas']].map(([k, n]) => [`tipo-${k}`, [`Han montado eventos de ${n}`, `AND EXISTS (SELECT 1 FROM events e WHERE e.user_id=u.id AND e.kind='${k}')`]])),
@@ -69,12 +78,12 @@ export const AUTOS = {
 export const auto = (k) => ({ activo: true, asunto: AUTOS[k].asunto, texto: AUTOS[k].texto, ...lee('autos')?.[k] });
 // Lo que escribe la gente (su nombre, el del evento) no puede colar enlaces en un correo.
 const rellena = (t, d) => t.replace(/\{(nombre|evento)\}/g, (x, k) => String(d[k] ?? '').replace(/[[\]()*{}#>\n]|https?:\/\/|www\.|\.(?=\w)/gi, ' ').replace(/\s+/g, ' ').trim());
-export const bienvenida = (email, nombre) => auto('bienvenida').activo && encola('bienvenida', email, 'bienvenida', { nombre });
+export const bienvenida = (email, nombre) => auto('bienvenida').activo && sinConfirmar('bienvenida', email, 'bienvenida', { nombre });
 
 export function mensaje(e) {
   const d = JSON.parse(e.datos);
   if (e.tipo === 'confirma') return { subject: 'Confirma tu correo', body: `Alguien, esperamos que tú, ha pedido recibir en esta dirección ideas y novedades de Haz Piña.\n\n**[Sí, quiero recibirlas](/${enlace('boletin', e.email)})**\n\nSi no has sido tú, no hagas nada: sin confirmar no te escribiremos más.` };
-  if (e.tipo === 'respuesta') return { subject: d.subject, body: d.body };
+  if (e.tipo === 'respuesta') return { subject: d.subject, body: d.body, cita: d.cita };
   if (e.tipo === 'campana') { const c = get('SELECT * FROM campanas WHERE id=?', e.campana); return deCampana(c, d.nombre, e.email); }
   const a = auto(e.tipo);
   return { subject: rellena(a.asunto, d), body: rellena(a.texto, d), utm: e.tipo, ...(!AUTOS[e.tipo].servicio && { baja: urlBaja(e.email) }) };
@@ -84,19 +93,34 @@ export const deCampana = (c, nombre, email) => {
   const t = (x) => (nombre ? rellena(x, { nombre }) : x.replace(/,? *\{nombre\}/g, ''));
   return { subject: t(c.subject), body: t(c.body), baja: urlBaja(email), utm: `c-${c.id.slice(0, 8)}` };
 };
-let enviando = false;
+let enviando = false, pausa = 0, caido = false;
+const SERVICIO = ['confirma', 'bienvenida', 'respuesta'];
+// El rechazo es de esa persona o de ese mensaje. Lo demás (contraseña, conexión, cuota agotada) es de la cuenta de correo y afecta a todos.
+const esSuyo = (e) => (e.command === 'RCPT TO' || e.command === 'DATA' || e.code === 'EMESSAGE') && !/quota|cuota|limit|too many|\brate\b/i.test(e.message);
 export async function despacha() {
-  if (!correoOn || enviando) return;
+  if (!correoOn || enviando || Date.now() < pausa) return;
   // Una campaña se queda detrás de los correos que alguien está esperando.
   const e = get("SELECT * FROM envios WHERE status='espera' AND cuando<=? ORDER BY campana IS NOT NULL, cuando LIMIT 1", Date.now());
   if (!e) return;
+  // Puede haberse dado de baja, o haberse parado la campaña, mientras esperaba un reintento.
+  if ((!SERVICIO.includes(e.tipo) && estadoContacto(e.email) !== 'activo') || (e.campana && get('SELECT status FROM campanas WHERE id=?', e.campana)?.status !== 'enviando')) {
+    run('DELETE FROM envios WHERE id=?', e.id);
+    if (e.campana) cierra(e.campana);
+    return;
+  }
   enviando = true;
   // Se marca antes de mandarlo: si el servidor se reinicia a mitad, es mejor que falte uno que mandarlo dos veces.
   run("UPDATE envios SET status='enviando', intentos=intentos+1 WHERE id=?", e.id);
   try {
     await enviar(e.email, mensaje(e));
-    run("UPDATE envios SET status='enviado', enviado=?, datos='{}' WHERE id=?", Date.now(), e.id);
+    run("UPDATE envios SET status='enviado', enviado=?, datos='{}' WHERE id=?", Date.now(), e.id); caido = false;
   } catch (err) {
+    if (!esSuyo(err)) {
+      pausa = Date.now() + 10 * 60e3;
+      run("UPDATE envios SET status='espera', intentos=?, error=?, cuando=? WHERE id=?", e.intentos, String(err.message).slice(0, 200), pausa, e.id);
+      if (!caido) console.error(`El servidor de correo no funciona. Los envíos esperan y se prueba cada diez minutos: ${err.message}`);
+      caido = true; return;
+    }
     const fin = err.responseCode >= 500 || e.intentos >= 3;
     run('UPDATE envios SET status=?, error=?, cuando=? WHERE id=?', fin ? 'fallo' : 'espera', String(err.message).slice(0, 200), Date.now() + 10 * 60e3 * 3 ** e.intentos, e.id);
     if (fin) console.error(`Correo no entregado (${e.tipo}): ${err.message}`);
@@ -116,7 +140,7 @@ export function automaticos(now = Date.now()) {
   if (!correoOn) return;
   for (const c of all("SELECT * FROM campanas WHERE status='programada' AND enviar<=?", now)) lanza(c);
   if (auto('sinevento').activo) for (const u of conPermiso('SELECT id uid FROM users WHERE created BETWEEN ? AND ? AND NOT EXISTS (SELECT 1 FROM events e WHERE e.user_id=users.id)', now - 9 * DIA, now - 2 * DIA)) encola('sinevento', u.email, 'sinevento', { nombre: u.name });
-  if (auto('pagoamedias').activo) for (const u of conPermiso('SELECT user_id uid, MIN(created) desde FROM checkouts WHERE created BETWEEN ? AND ? GROUP BY user_id', now - DIA, now - 3 * H)) if (!get('SELECT 1 x FROM pagos WHERE user_id=? AND created>?', u.uid, u.desde)) encola(`pago-${hoy(u.desde).slice(0, 7)}`, u.email, 'pagoamedias', { nombre: u.name });
+  if (auto('pagoamedias').activo) for (const u of conPermiso('SELECT user_id uid, MIN(created) desde FROM checkouts WHERE pendiente=0 AND created BETWEEN ? AND ? GROUP BY user_id', now - DIA, now - 3 * H)) if (!get('SELECT 1 x FROM pagos WHERE user_id=? AND created>?', u.uid, u.desde)) encola(`pago-${hoy(u.desde).slice(0, 7)}`, u.email, 'pagoamedias', { nombre: u.name });
   if (auto('opinion').activo) for (const u of conPermiso('SELECT user_id uid, title FROM events WHERE terminado BETWEEN ? AND ? AND (SELECT COUNT(*) FROM players p WHERE p.event_id=events.id) >= 3', now - 5 * DIA, now - 18 * H)) if (!get('SELECT 1 x FROM opiniones WHERE user_id=?', u.uid)) encola('opinion', u.email, 'opinion', { nombre: u.name, evento: u.title });
   // Lo que ya no hace falta conservar.
   run("DELETE FROM contactos WHERE status='pendiente' AND created<?", now - 30 * DIA);
@@ -166,6 +190,7 @@ export const suma = (clave, n = 1) => run('INSERT INTO metricas (dia, clave, n) 
 
 export function arranca() {
   run("UPDATE envios SET status='fallo', error='Se reinició el servidor mientras se enviaba' WHERE status='enviando'");
+  for (const c of all("SELECT id FROM campanas WHERE status='enviando'")) cierra(c.id);
   const porMinuto = Math.max(1, Math.min(600, Number(process.env.CORREOS_POR_MINUTO) || 30));
   const seguro = (fn) => async () => { try { await fn(); } catch (e) { console.error(e); } };
   setInterval(seguro(despacha), 60e3 / porMinuto).unref();
