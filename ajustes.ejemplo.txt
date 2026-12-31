@@ -1,0 +1,27 @@
+# Copia este fichero como "ajustes.txt" y rellénalo. No lo subas a GitHub: lleva claves.
+# Una línea por ajuste, sin comillas ni espacios alrededor del signo igual.
+
+# Quién vende (sale en los textos legales)
+LEGAL_NOMBRE=
+LEGAL_NIF=
+LEGAL_DIRECCION=
+LEGAL_CORREO=
+LEGAL_ALOJAMIENTO=
+
+# Cobros (panel de Stripe). Empieza con las claves de prueba.
+STRIPE_SECRET_KEY=
+STRIPE_WEBHOOK_SECRET=
+
+# Correo: contraseñas, respuestas y campañas. Lo da tu proveedor de correo.
+# smtps://usuario:clave@servidor:465  (si la clave lleva símbolos, codifícalos: @ es %40)
+SMTP_URL=
+CORREO_DE=
+# Cuántos correos por minuto admite tu proveedor
+CORREOS_POR_MINUTO=30
+
+# Sofarra, para recomendarla en la portada a quien juega en casa. Vacío, no sale.
+SOFARRA_URL=
+
+# Aplicaciones, para que los QR se abran dentro de ellas (ver APPS.md)
+ANDROID_SHA256=
+APPLE_EQUIPO=

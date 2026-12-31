@@ -1,8 +1,8 @@
 {
-  "name": "ronda",
-  "version": "0.1.0",
+  "name": "haz-pina",
+  "version": "0.2.0",
   "private": true,
-  "description": "Concursos en directo para bares, celebraciones y empresas: pantalla grande y móviles",
+  "description": "Concursos en directo para bares, celebraciones y empresas, con pantalla grande y móviles",
   "type": "module",
   "engines": {
     "node": ">=22.13"
@@ -11,11 +11,21 @@
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "test": "node --test --test-force-exit test/*.test.js",
-    "admin": "node scripts/admin.js"
+    "admin": "node scripts/admin.js",
+    "copia": "node scripts/copia.js",
+    "recuperar": "node scripts/recuperar.js",
+    "repasar": "node scripts/repasar.js",
+    "comprobar": "node scripts/comprobar.js"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^6.0.1",
+    "@fontsource-variable/bodoni-moda": "^6.0.0",
+    "@fontsource/bowlby-one": "^6.0.0",
+    "@fontsource/shrikhand": "^6.0.0",
+    "esbuild": "^0.28.2",
     "express": "^5.3.0",
+    "jsqr": "^1.4.0",
+    "nodemailer": "^11.4.1",
     "qrcode": "^1.5.4",
     "ws": "^8.23.4"
   }

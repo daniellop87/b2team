@@ -1,0 +1,53 @@
+plugins { id 'com.android.application' }
+
+// La dirección pública de la web. Es la única que abre la versión de las tiendas.
+def web = 'https://hazpina.com'
+// La clave de firma no se guarda aquí: se pasa por variables al compilar (ver APPS.md).
+def almacen = System.getenv('PINA_ALMACEN')
+
+android {
+    namespace 'com.hazpina.app'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'com.hazpina.app'
+        minSdk 21
+        targetSdk 36
+        versionCode((System.getenv('PINA_VERSION') ?: '1') as int)
+        versionName '1.0'
+        manifestPlaceholders = [dominio: new URI(web).host]
+    }
+    buildFeatures { buildConfig true }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+    signingConfigs {
+        // Clave pública y sin valor, solo para que una versión de prueba se pueda instalar encima de otra.
+        debug { storeFile file('prueba.keystore'); storePassword 'android'; keyAlias 'prueba'; keyPassword 'android' }
+        if (almacen) {
+            tienda {
+                storeFile file(almacen)
+                storePassword System.getenv('PINA_ALMACEN_CLAVE')
+                keyAlias System.getenv('PINA_ALIAS') ?: 'hazpina'
+                keyPassword System.getenv('PINA_ALMACEN_CLAVE')
+            }
+        }
+    }
+    buildTypes {
+        debug { // versión de prueba: se instala junto a la buena y pregunta qué servidor abrir
+            applicationIdSuffix '.prueba'
+            versionNameSuffix '-prueba'
+            buildConfigField 'String', 'SERVIDOR', '""'
+            buildConfigField 'boolean', 'DE_PRUEBA', 'true'
+            resValue 'string', 'app_name', 'Haz Piña prueba'
+            manifestPlaceholders.sinCifrar = 'true'
+        }
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            buildConfigField 'String', 'SERVIDOR', "\"$web\""
+            buildConfigField 'boolean', 'DE_PRUEBA', 'false'
+            resValue 'string', 'app_name', 'Haz Piña'
+            manifestPlaceholders.sinCifrar = 'false'
+            if (almacen) signingConfig signingConfigs.tienda
+        }
+    }
+    lint { abortOnError true; disable 'GradleDependency', 'AndroidGradlePluginVersion', 'OldTargetApi' }
+}

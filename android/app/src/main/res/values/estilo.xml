@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="hoja">#0C3A2D</color>
+    <style name="Pina" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/hoja</item>
+        <item name="android:statusBarColor">@color/hoja</item>
+        <item name="android:navigationBarColor">@color/hoja</item>
+        <item name="android:colorAccent">#F6C90E</item>
+    </style>
+</resources>

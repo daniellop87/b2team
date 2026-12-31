@@ -1,0 +1,5 @@
+*.xcodeproj/
+build/
+DerivedData/
+HazPina/Info.plist
+HazPina/HazPina.entitlements

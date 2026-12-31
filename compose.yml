@@ -1,0 +1,29 @@
+# La aplicación y Caddy, que pone el certificado HTTPS solo.
+services:
+  app:
+    image: haz-pina:actual
+    build:
+      context: .
+      args:
+        VERSION: ${VERSION:-}
+    restart: unless-stopped
+    env_file: ajustes.txt
+    environment:
+      PORT: "3000"
+      DATA_DIR: /datos
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      BASE_URL: https://${DOMINIO:?Pon DOMINIO=tudominio.com delante de la orden o en un fichero .env}
+    volumes:
+      - datos:/datos
+      - ./copias:/copias
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    command: caddy reverse-proxy --from ${DOMINIO} --to app:3000
+    volumes:
+      - caddy:/data
+    depends_on: [app]
+volumes:
+  datos:
+  caddy:

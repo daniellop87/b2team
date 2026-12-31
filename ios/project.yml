@@ -1,0 +1,48 @@
+# De aquí sale el proyecto de Xcode:  brew install xcodegen && cd ios && xcodegen && open HazPina.xcodeproj
+name: HazPina
+options: { bundleIdPrefix: com.hazpina, deploymentTarget: { iOS: "15.0" } }
+settings:
+  base: { SWIFT_VERSION: "5.0", MARKETING_VERSION: "1.0", CURRENT_PROJECT_VERSION: "1", TARGETED_DEVICE_FAMILY: "1,2", CODE_SIGN_STYLE: Automatic }
+targets:
+  HazPina:
+    type: application
+    platform: iOS
+    sources: [HazPina]
+    settings:
+      base: { PRODUCT_BUNDLE_IDENTIFIER: com.hazpina.app, ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon }
+      configs:
+        Release: { CODE_SIGN_ENTITLEMENTS: HazPina/HazPina.entitlements }
+    info:
+      path: HazPina/Info.plist
+      properties:
+        CFBundleDisplayName: Haz Piña
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: es
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - { UISceneConfigurationName: Principal, UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).Escena }
+        UILaunchScreen: { UIColorName: Hoja }
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        NSCameraUsageDescription: Para escanear el código QR del concurso y para enviar fotos al evento.
+        NSPhotoLibraryAddUsageDescription: Para guardar en tu fototeca las fotos del evento.
+        NSLocalNetworkUsageDescription: Para conectar con el concurso cuando se juega en la red del local.
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
+        ITSAppUsesNonExemptEncryption: false
+    entitlements:
+      path: HazPina/HazPina.entitlements
+      properties: { com.apple.developer.associated-domains: ["applinks:hazpina.com"] }
+  HazPinaUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [HazPinaUITests]
+    dependencies: [{ target: HazPina }]
+    settings: { base: { GENERATE_INFOPLIST_FILE: YES, PRODUCT_BUNDLE_IDENTIFIER: com.hazpina.app.pruebas } }
+schemes:
+  HazPina:
+    build: { targets: { HazPina: all, HazPinaUITests: [test] } }
+    test: { targets: [HazPinaUITests] }
+    archive: { config: Release }

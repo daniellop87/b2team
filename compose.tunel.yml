@@ -1,0 +1,9 @@
+# Para un servidor que sale a internet por un túnel de Cloudflare. Cómo activarlo está en PUBLICAR.md.
+# Caddy no se arranca, porque el HTTPS lo pone Cloudflare, y a la aplicación solo se llega desde este servidor.
+services:
+  app:
+    environment:
+      TRUST_PROXY: cloudflare
+    ports: ["127.0.0.1:${PUERTO:-3000}:3000"]
+  caddy:
+    profiles: [sin-tunel]
