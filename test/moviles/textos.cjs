@@ -41,10 +41,13 @@ const L = 'Extraordinariamente', items = [
   { type: 'orden', text: 'Ordena estos inventos del más antiguo al más moderno', options: ['La imprenta de tipos móviles de Gutenberg en Maguncia', 'El teléfono', 'La electroencefalografía', 'El primer satélite artificial de comunicaciones'], time: 60 },
   { type: 'pulsador', text: '¿Qué actor protagonizó la película más taquillera del año dos mil nueve?', answer: 'Sam Worthington, que hacía de Jake Sully en Avatar' },
   { type: 'poll', text: '¿Qué canción ponemos para abrir el baile esta noche?', options: ['Paquito el Chocolatero', 'La Macarena', 'Bohemian Rhapsody en versión completa', 'Ninguna'], time: 60 },
+  { type: 'union', text: 'Sin hablar: ¿dónde nos esperamos si nos perdemos a la salida del concierto?', options: ['En la puerta principal, debajo del reloj grande', 'Restauranteextraordinario', 'En la barra', 'Donde lo dejamos la última vez que nos perdimos'], time: 60 },
   { type: 'nube', text: 'Define a los novios en una sola palabra', time: 60 },
   { type: 'text', text: '¿Qué consejo le darías a la pareja para los próximos cincuenta años?', time: 60 },
   { type: 'slide', text: 'Pausa de diez minutos. La barra sigue abierta y los canapés salen ahora mismo.' },
-  { type: 'bingo', text: 'Bingo musical', songs: Array.from({ length: 16 }, (_, i) => ['Bohemian Rhapsody, de Queen', 'Caminando por la vida', 'Supercalifragilística', 'Sevilla tiene un color especial'][i % 4] + ' ' + (i + 1)) }];
+  { type: 'bingo', text: 'Bingo musical', songs: Array.from({ length: 16 }, (_, i) => ['Bohemian Rhapsody, de Queen', 'Caminando por la vida', 'Supercalifragilística', 'Sevilla tiene un color especial'][i % 4] + ' ' + (i + 1)) },
+  { type: 'bingo', modo: 'numeros', text: 'Bingo' },
+  { type: 'bingo', modo: 'palabras', text: 'Bingo de la oficina', songs: Array.from({ length: 16 }, (_, i) => ['¿Quién ha dejado la taza en el fregadero de la cocina?', 'Internacionalización', 'Para ayer', 'Lo hablamos con un café'][i % 4] + ' ' + (i + 1)) }];
 const nombres = ['María del Carmen', 'Íñigo', 'Maximiliano José', 'Wenceslao Müller', 'Ana'];
 
 (async () => {
@@ -72,12 +75,12 @@ const nombres = ['María del Carmen', 'Íñigo', 'Maximiliano José', 'Wenceslao
     await hasta(() => s.players.length === 5); await mira('sala', [...teles, ...moviles]);
     cmd('start');
     for (const it of items) {
-      await hasta(() => s.item?.type === it.type && s.phase === 'open');
+      await hasta(() => s.item?.type === it.type && (s.item.modo || 'musica') === (it.modo || 'musica') && s.phase === 'open');
       if (it.type === 'quiz') await mira('quiz', [...teles, ...moviles]);
       if (it.type === 'bingo') { cmd('draw'); await espera(200); cmd('song'); await espera(200); cmd('draw'); await espera(200); cmd('song'); }
-      if (it.type !== 'quiz') await mira(it.type, [...teles, ...moviles]);
+      if (it.type !== 'quiz') await mira(it.type + (it.modo ? `-${it.modo}` : ''), [...teles, ...moviles]);
       await Promise.all(moviles.map(async ({ p }, i) => {
-        if (it.type === 'quiz' || it.type === 'poll') await p.locator('.respuestas button').nth(i % 4).click();
+        if (['quiz', 'poll', 'union'].includes(it.type)) await p.locator('.respuestas button').nth(i % 4).click();
         if (it.type === 'numero') { await p.fill('.libre input', String(987654 + i)); await p.locator('.libre button.grande').click(); }
         if (it.type === 'nube' || it.type === 'text') { await p.locator('.libre input, .libre textarea').first().fill(it.type === 'nube' ? ['inseparables', 'divertidísimos', 'amor', 'extraordinarios', 'locos'][i] : 'Reíros mucho, viajad todo lo que podáis y no os vayáis nunca a dormir enfadados.'.slice(0, 40 + i * 10)); await p.locator('.libre button.grande').click(); }
         if (it.type === 'orden') { for (let k = 0; k < 4; k++) await p.locator('.respuestas button').nth(k).click(); await p.locator('.respuestas button.grande').click(); }
@@ -86,7 +89,7 @@ const nombres = ['María del Carmen', 'Íñigo', 'Maximiliano José', 'Wenceslao
       if (it.type === 'pulsador') { await hasta(() => s.buzz.length === 5); await mira('pulsado', [...teles, ...moviles]); cmd('right'); }
       if (it.type === 'slide') { cmd('next'); continue; }
       if (it.type === 'bingo') cmd('reveal');
-      await hasta(() => s.phase === 'reveal'); await mira(`${it.type}-fin`, [...teles, ...moviles]);
+      await hasta(() => s.phase === 'reveal'); await mira(`${it.type}${it.modo ? `-${it.modo}` : ''}-fin`, [...teles, ...moviles]);
       if (it.type === 'orden') { cmd('overlay', { v: 'ranking' }); await mira('ranking', teles); }
       cmd('next');
     }

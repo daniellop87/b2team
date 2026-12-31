@@ -1,5 +1,5 @@
 // Lo que ve cada participante. También lo usa la portada para la demostración.
-import { number, PRUEBAS, REACCIONES } from './catalogo.js';
+import { bingoDe, number, PRUEBAS, REACCIONES } from './catalogo.js';
 import { conFoco, h, LETTERS, num, rombo, toast } from './comun.js';
 import { avatar, icono } from './marca.js';
 import { extra, foto } from './escena.js';
@@ -69,14 +69,16 @@ function reveal(s) {
     case 'pulsador': return [h('h1', {}, m.won ? '¡Bien dicho!' : s.winner ? `Punto para ${s.winner.name}` : 'Nadie lo ha sabido'), s.answer && h('p', { class: 'cita' }, s.answer), puesto];
     case 'reto': { const r = s.reto, n = (r.puntos[r.equipos.indexOf(m.team)] || 0) * r.valor; return [h('h1', { class: 'enorme' }, n ? `+${num(n)}` : m.team ? 'Esta vez no' : '¡Bien jugado!'), m.team && h('p', {}, n ? 'Para cada persona de tu equipo' : 'Tu equipo no ha puntuado'), puesto]; }
     case 'poll': { const n = s.counts.reduce((x, y) => x + y, 0) || 1; return [h('h1', { class: largo(it.text) }, it.text), h('ul', { class: 'barras' }, it.options.map((o, i) => h('li', {}, h('span', {}, o), h('b', {}, `${Math.round(s.counts[i] / n * 100)} %`), h('i', { class: `r${i}`, vars: { '--p': `${s.counts[i] / n * 100}%` } }))))]; }
+    case 'union': { const u = (s.union || []).find((x) => x.name === (s.teams.length ? m.team : '')); return [gana('Cada uno a lo suyo'), a !== undefined && h('p', { class: `sol r${a}` }, it.options[a]), a !== undefined && u && h('p', {}, u.de < 2 ? 'Hacen falta dos personas del equipo para puntuar' : u.juntos === u.de ? '¡Habéis hecho piña! Todos lo mismo' : `${u.juntos} de ${u.de} habéis coincidido`), puesto]; }
     case 'bingo': return [h('h1', {}, s.bingo ? (m.won || s.bingo === m.name ? '¡Bingo! Es tuyo' : `Bingo de ${s.bingo}`) : 'Fin del bingo'), puesto];
     default: return [h('h1', {}, 'Mira la pantalla'), h('p', {}, 'Están saliendo las respuestas de todos.')];
   }
 }
 function carton(s, send, store) {
   const clave = `${s.item.id}-${s.round}`, marks = new Set(JSON.parse(store?.get(clave) || '[]'));
-  return [h('div', { class: 'bingocab' }, h('strong', {}, s.drawn ? `Canción ${s.drawn} de ${s.songTotal}` : 'Prepárate para escuchar'), h('span', {}, s.line ? `Línea de ${s.line}. ¡A por el bingo!` : 'Toca las canciones que reconozcas')),
-    h('div', { class: 'carton' }, s.card.map((song, i) => {
+  const b = bingoDe(s.item);
+  return [h('div', { class: 'bingocab' }, h('strong', {}, s.drawn ? `${b.uno} ${s.drawn} de ${s.songTotal}` : 'Este es tu cartón'), h('span', {}, s.line ? `Línea de ${s.line}. ¡A por el bingo!` : b.regla)),
+    h('div', { class: `carton ${s.item.modo || ''}` }, s.card.map((song, i) => {
       const [name, artist] = song.split(' – ');
       return h('button', { type: 'button', 'aria-pressed': String(marks.has(i)), onclick: (e) => { if (!marks.delete(i)) marks.add(i); store?.set(clave, JSON.stringify([...marks])); e.currentTarget.setAttribute('aria-pressed', String(marks.has(i))); } }, h('strong', {}, name), artist && h('small', {}, artist));
     })),

@@ -94,6 +94,7 @@ function pregunta(s, ctx) {
     case 'orden': return h('section', { class: 'juego' }, cabecera(s, ctx), h('ul', { class: `fichas ${it.options.length === 4 ? 'cuatro' : ''}` }, it.options.map((o, i) => h('li', { class: `r${i % 4}` }, o))), pista('Tócalas en orden en tu móvil', 'orden'));
     case 'numero': return h('section', { class: 'juego' }, cabecera(s, ctx), pista(`Escribe tu cifra${it.unit ? ` (${it.unit})` : ''} en el móvil`, 'numero'));
     case 'text': case 'nube': return h('section', { class: 'juego' }, cabecera(s, ctx), pista(it.type === 'nube' ? 'Escribe una palabra en el móvil' : 'Escribe tu respuesta en el móvil', it.type));
+    case 'union': return h('section', { class: 'juego' }, cabecera(s, ctx), opciones(s), pista('Sin hablar: elige lo mismo que tu equipo', 'union'));
     default: return h('section', { class: 'juego' }, cabecera(s, ctx), opciones(s));
   }
 }
@@ -128,13 +129,25 @@ function resultado(s, ctx) {
       h('ol', { class: 'tabla' }, (s.near || []).map((p, i) => h('li', { vars: { '--i': i } }, avatar(p.avatar), h('span', {}, p.name, p.points > 0 && h('small', {}, `+${num(p.points)}`)), h('b', {}, num(p.value)))))));
     case 'orden': return h('section', { class: 'juego' }, cabecera(s, ctx), h('ol', { class: 'solucion' }, (s.solution || it.options).map((o, i) => h('li', { class: `r${i % 4}`, vars: { '--i': i } }, h('b', {}, i + 1), o))), h('p', { class: 'pista' }, s.perfect ? `${plural(s.perfect, 'persona lo ha clavado', 'personas lo han clavado')}` : 'Nadie lo ha clavado del todo'));
     case 'text': return h('section', { class: 'juego' }, h('h1', { class: 'menor' }, it.text), s.texts?.length ? h('ul', { class: `notas ${s.texts.length > 12 ? 'muchas' : s.texts.length < 7 ? 'pocas' : ''}` }, s.texts.map((x, i) => h('li', { class: `r${i % 4}`, vars: { '--i': i % 14 } }, x.text, h('small', {}, x.name)))) : h('p', { class: 'pista' }, 'Nadie se ha atrevido'));
+    case 'union': {
+      const u = s.union || [], sala = u.length && !u[0].name;
+      return h('section', { class: 'juego une' }, cabecera(s, ctx), sala || !u.length ? opciones(s) : h('ol', { class: 'marcador' }, u.slice(0, 5).map((e, i) => h('li', { class: e.points && e.points === u[0].points ? 'ahora' : '' }, h('span', {}, e.name, h('small', {}, `${e.juntos} de ${e.de} han coincidido`)), h('b', {}, e.points ? `+${num(e.points * (it.double ? 2 : 1))}` : '0')))),
+        sala ? h('p', { class: 'pista' }, `${u[0].juntos} de ${u[0].de} habéis coincidido`) : !u.length && h('p', { class: 'pista' }, 'No ha contestado nadie'));
+    }
     case 'nube': { const max = s.cloud?.[0]?.n || 1; return h('section', { class: 'juego' }, h('h1', { class: 'menor' }, it.text), s.cloud?.length ? h('p', { class: `nube ${s.cloud.length > 18 ? 'llena' : ''}` }, [...s.cloud].sort((a, b) => (a.w < b.w ? -1 : 1)).map((x, i) => h('span', { class: `c${i % 3}`, vars: { '--w': max === 1 ? .45 : x.n / max } }, x.w))) : h('p', { class: 'pista' }, 'Nadie se ha atrevido')); }
     default: return h('section', { class: 'juego' }, cabecera(s, ctx), opciones(s));
   }
 }
 function bingo(s) {
+  const modo = s.item.modo || 'musica';
+  if (modo !== 'musica') {
+    const l = s.songs || [], ultima = l.at(-1), dice = h('p', { class: 'pista' }, s.line ? `Línea de ${s.line}. ¡Falta el bingo!` : 'La primera fila completa canta línea');
+    if (modo === 'numeros') return h('section', { class: 'bingo numeros' }, h('div', {}, h('div', { class: 'bola' }, ultima ? h('b', {}, ultima) : icono('bingo')), dice),
+      h('ol', { class: 'panel', 'aria-label': 'Números que han salido' }, Array.from({ length: 90 }, (_, i) => h('li', { class: String(i + 1) === ultima ? 'ya ultima' : l.includes(String(i + 1)) ? 'ya' : '' }, i + 1))));
+    return h('section', { class: 'bingo palabras' }, h('h1', { class: 'largo' }, ultima || s.item.text || 'Bingo'), dice, l.length > 1 && h('ul', {}, l.slice(0, -1).slice(-8).reverse().map((x) => h('li', {}, x))));
+  }
   const last = s.shown ? s.songs?.at(-1) : null, past = (s.shown ? s.songs.slice(0, -1) : s.songs || []).slice(-10).reverse();
-  return h('section', { class: 'bingo' }, h('div', { class: 'bola' }, s.drawn ? h('b', {}, s.drawn) : icono('bingo')),
+  return h('section', { class: 'bingo' }, h('div', { class: 'bola' }, s.drawn ? h('b', {}, s.drawn) : icono('nota')),
     h('div', {}, h('h1', { class: last ? 'largo' : '' }, last || (s.drawn ? '¿Qué canción es?' : s.item.text || 'Bingo musical')), h('p', {}, s.line ? `Línea de ${s.line}. ¡Falta el bingo!` : 'La primera fila completa canta línea'), past.length > 0 && h('ul', {}, past.map((x) => h('li', {}, x)))));
 }
 const filas = (list, cls) => h('ol', { class: `tabla ${cls || ''}` }, list.map((p, i) => h('li', { vars: { '--i': i } }, h('em', {}, p.place), p.avatar && avatar(p.avatar), h('span', {}, p.name, (p.team || p.members) && h('small', {}, p.team || plural(p.members, 'persona', 'personas'))),

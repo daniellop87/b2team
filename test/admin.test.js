@@ -199,3 +199,33 @@ test('el permiso para actualizar sale del panel, y desde fuera no se ve', async 
   di('mirado', 'nueva'); assert.deepEqual((await call('GET', '/api/admin/sistema')).body.actualizacion.cambios, ['Un cambio']);
   process.env.PORT = puerto;
 });
+
+test('preparación a medida: se pide en la web, llega a mensajes y se entrega solo lo propio', async () => {
+  const pag = await call('GET', '/a-medida', undefined, ''); assert.equal(pag.status, 200); assert.match(pag.text, /Desde 295/); assert.match(pag.text, /consultar/);
+  for (const u of ['/', '/precios', '/para/empresas', '/sitemap.xml']) assert.match((await call('GET', u, undefined, '')).text, /\/a-medida/, u);
+  assert.deepEqual((await call('GET', '/api/planes', undefined, '')).body.medida, { desde: 295 });
+  assert.equal((await call('POST', '/api/contacto', { tipo: 'medida', name: 'Luz', email: 'luz@empresa.es', empresa: 'Faros S.\nL.', gente: 'De 25 a 100', body: 'Queremos celebrar los 20 años' }, '', '10.8.0.1')).status, 200);
+  const msj = db.get("SELECT * FROM mensajes WHERE email='luz@empresa.es'"); assert.equal(msj.tipo, 'medida'); assert.match(msj.body, /^Empresa: Faros S\. ?L\.\nCuánta gente: De 25 a 100\n\nQueremos/);
+  const c = await alta('luz@empresa.es'), mio = (await call('POST', '/api/eventos', { kind: 'empresa', title: 'Aniversario' })).body.id, suyo = (await call('POST', '/api/eventos', { kind: 'bar', title: 'Privado' }, c.cookie)).body.id;
+  const da = (id, email) => call('POST', `/api/admin/eventos/${id}/entregar`, { email });
+  assert.equal((await da(mio, 'nadie@empresa.es')).status, 404); assert.equal((await da(suyo, 'jefa@ejemplo.es')).status, 403); assert.equal((await da(mio, 'jefa@ejemplo.es')).status, 409);
+  const r = await da(mio, 'Luz@empresa.es'); assert.equal(r.status, 200, r.text);
+  const copia = (await call('GET', `/api/eventos/${r.body.id}`, undefined, c.cookie)).body, orig = (await call('GET', `/api/eventos/${mio}`)).body;
+  assert.equal(copia.title, 'Aniversario'); assert.equal(copia.items.length, orig.items.length); assert.notEqual(copia.code, orig.code);
+  await until(() => para('luz@empresa.es', /juego est/).length, 'aviso');
+  const web = (await call('GET', '/api/admin/web')).body;
+  assert.equal((await call('PUT', '/api/admin/web', { ...web, medidaDesde: 'mucho' })).status, 400);
+  assert.equal((await call('PUT', '/api/admin/web', { ...web, medida: false })).status, 200);
+  assert.equal((await call('GET', '/a-medida', undefined, '')).status, 404);
+  for (const u of ['/', '/precios', '/para/empresas', '/sitemap.xml', '/contacto']) assert.doesNotMatch((await call('GET', u, undefined, '')).text, /\/a-medida/, u);
+  await call('PUT', '/api/admin/web', { ...web, medidaDesde: 0 }); assert.doesNotMatch((await call('GET', '/a-medida', undefined, '')).text, /Desde 0/); await call('PUT', '/api/admin/web', web);
+});
+
+test('túnel de Cloudflare: cada visitante cuenta por separado, aunque se invente la otra cabecera', async () => {
+  process.env.TRUST_PROXY = 'cloudflare';
+  try {
+    const manda = async (ip, xff) => (await fetch(`${base}/api/contacto`, { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': ip, 'x-forwarded-for': xff }, body: JSON.stringify({ name: 'A', email: 'a@b.es', body: 'Hola, una duda' }) })).status;
+    let ult; for (let i = 0; i < 60 && ult !== 429; i++) ult = await manda('203.0.113.5', `198.51.100.${i}`);
+    assert.equal(ult, 429); assert.equal(await manda('203.0.113.6', '198.51.100.1'), 200);
+  } finally { process.env.TRUST_PROXY = '1'; }
+});

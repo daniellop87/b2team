@@ -1,7 +1,7 @@
 import { MARCA, musicaDe, REACCIONES, TIPOS } from './catalogo.js';
 import { app, connect, failPage, h, keepAwake, lastPath, plural, show, vestir } from './comun.js';
 import { ajusta, escena, gente, muro } from './escena.js';
-import { anuncia, cabeza, despide, INVITA, resultado, reto, turno } from './locutor.js';
+import { anuncia, bola, cabeza, despide, INVITA, resultado, reto, turno } from './locutor.js';
 import { crearSonido } from './sonido.js';
 
 const code = lastPath().toUpperCase(), quieto = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -95,7 +95,7 @@ function draw(s) {
     if (s.reto.estado === 'fin') { tone(196, 0, .6, .2, 'square'); tone(147, .05, .7, .2, 'square'); } else if (s.reto.estado === 'corre') chime(523, 784);
     sonido.di(turno(s));
   } else if (s.phase === 'open' && s.reto?.estado === 'corre' && s.reto.hechas > (antes.reto?.hechas ?? 0)) chime(784, 1047);
-  else if (antes.drawn !== s.drawn) tone(660);
+  else if (antes.drawn !== s.drawn) { tone(660); sonido.di(bola(s)); }
   else if (s.phase === 'open' && s.buzz?.length && s.buzz[0].name !== antes.buzz) sonido.di(`Responde ${s.buzz[0].name}.`);
   if (s.overlay === 'ranking' && antes.overlay !== 'ranking' && s.phase !== 'end') sonido.di(cabeza(s));
   antes = { phase: s.phase, item: s.item?.id, drawn: s.drawn, bingo: s.bingo, buzz: s.buzz?.[0]?.name, overlay: s.overlay, reto: s.reto };

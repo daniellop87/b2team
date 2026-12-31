@@ -8,7 +8,7 @@ import path from 'node:path';
 import WebSocket from 'ws';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'concurso-'));
-Object.assign(process.env, { DATA_DIR: dir, PORT: '0', INTRO_MS: '0', STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_test' });
+Object.assign(process.env, { DATA_DIR: dir, PORT: '0', INTRO_MS: '0', BOLA_MS: '30', TRUST_PROXY: '0', STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_test' });
 let base, cookie, server, live, db, items, cat, template;
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
@@ -460,4 +460,55 @@ test('peticiones a los invitados: salen en el enlace, se contestan y guardan su 
   assert.equal((await manda({ peticion: 'abc', text: 'En el tren' })).status, 200); assert.equal((await manda({ peticion: pub[0].id, photo: PNG })).status, 200);
   const c = (await call('GET', `/api/eventos/${ev.id}`)).body.contribs;
   assert.deepEqual(c.map((x) => [x.kind, x.peticion.text, x.status]).sort(), [['anecdote', '¿Cómo os conocisteis?', 'pending'], ['photo', 'Una foto de pequeño', 'pending']]);
+});
+
+test('haz piña: puntúa el equipo que coincide, y nadie lo sabe antes de tiempo', async () => {
+  const ev = await newEvent('empresa', [{ type: 'union', text: 'Un color', options: ['Rojo', 'Azul', 'Verde'], time: 20 }], ['Ventas', 'Soporte']);
+  const host = await socket({ role: 'host', id: ev.id }), v = await Promise.all(['V1', 'V2', 'V3'].map((n) => player(ev, n, 'Ventas'))), s = await Promise.all(['S1', 'S2'].map((n) => player(ev, n, 'Soporte')));
+  await until(() => host.s?.count === 5, 'jugadores'); host.cmd('start');
+  await until(() => [...v, ...s].every((p) => p.s?.phase === 'open'), 'abierta');
+  assert.ok(!('union' in v[0].s) && !('counts' in v[0].s));
+  const item = v[0].s.item.id; [[v[0], 1], [v[1], 1], [v[2], 0], [s[0], 0], [s[1], 2]].forEach(([p, value]) => p.send({ t: 'answer', item, value }));
+  await until(() => v[0].s.phase === 'reveal' && s[0].s.phase === 'reveal', 'resultado');
+  assert.deepEqual(v[0].s.union, [{ name: 'Ventas', juntos: 2, de: 3, points: 500 }, { name: 'Soporte', juntos: 1, de: 2, points: 0 }]);
+  assert.equal(v[2].s.me.score, 500, 'puntúa todo el equipo'); assert.equal(s[0].s.me.score, 0);
+  for (const c of [host, ...v, ...s]) c.ws.close();
+});
+
+test('bingo de números: cartón por columnas, y las bolas salen solas hasta que se paran', async () => {
+  const ev = await newEvent('bar', [{ type: 'bingo', modo: 'numeros', text: 'Bingo' }, { type: 'bingo', modo: 'palabras', text: 'Corto', songs: ['uno', 'dos'] }]);
+  assert.match(ev.items[1].issue, /16 palabras/);
+  const host = await socket({ role: 'host', id: ev.id }), screen = await socket({ role: 'screen', code: ev.code }), p = await player(ev, 'Eva');
+  await until(() => host.s?.count === 1 && screen.s, 'jugador'); host.cmd('start'); await until(() => p.s?.card, 'cartón');
+  const c = p.s.card.map(Number); assert.equal(new Set(c).size, 12); assert.ok(c.every((x) => x >= 1 && x <= 90));
+  for (let i = 0; i < 4; i++) assert.ok(c[i] < c[i + 4] && c[i + 4] < c[i + 8] && (i === 3 || c[i + 8] < c[i + 1]), 'ordenado por columnas');
+  host.cmd('draw'); await until(() => screen.s.drawn === 1, 'bola'); assert.equal(screen.s.songs.length, 1, 'el número se ve al salir');
+  host.cmd('solas', { v: true }); await until(() => screen.s.drawn > 5, 'solas');
+  host.cmd('solas', { v: false }); await until(() => host.s.solas === false, 'parada'); await new Promise((r) => setTimeout(r, 150));
+  const n = host.s.drawn; await new Promise((r) => setTimeout(r, 200)); assert.equal(host.s.drawn, n);
+  host.cmd('solas', { v: true }); await until(() => host.s.drawn > n, 'otra vez'); host.cmd('overlay', { v: 'ranking' }); await until(() => screen.s.overlay === 'ranking', 'clasificación');
+  await new Promise((r) => setTimeout(r, 200)); assert.equal(screen.s.overlay, 'ranking', 'las bolas esperan mientras se ve la clasificación'); host.cmd('overlay', { v: 'ranking' });
+  await until(() => host.s.drawn === 90, 'todas');
+  p.send({ t: 'claim', marks: [...Array(12).keys()] }); await until(() => p.s.phase === 'reveal', 'bingo'); assert.equal(p.s.me.won, true);
+  for (const x of [host, screen, p]) x.ws.close();
+});
+
+test('dos verdades y una mentira: la mentira queda guardada como la respuesta', async () => {
+  const ev = await newEvent('empresa'); await call('PUT', `/api/eventos/${ev.id}`, { title: ev.title, config: { ...ev.config, peticiones: [{ tipo: 'mentira', text: 'Dos verdades y una mentira' }] }, items: [] });
+  const url = `/api/aportar/${ev.contribToken}`, [p] = (await call('GET', url)).body.peticiones; assert.equal(p.tipo, 'mentira');
+  assert.equal((await call('POST', url, { author: 'Eva', peticion: p.id, options: ['a', 'A', 'b'] })).status, 400);
+  assert.equal((await call('POST', url, { author: 'Eva', peticion: p.id, options: ['a', 'b'] })).status, 400);
+  assert.equal((await call('POST', url, { author: 'Eva', peticion: p.id, options: ['Falsa', 'Cierta', 'Otra'] })).status, 200);
+  const [c] = (await call('GET', `/api/eventos/${ev.id}`)).body.contribs;
+  assert.equal(c.kind, 'question'); assert.equal(c.text, '¿Cuál es la mentira de Eva?'); assert.deepEqual(c.options, ['Falsa', 'Cierta', 'Otra']); assert.equal(c.status, 'pending');
+});
+
+test('biblioteca: ningún texto se corta al añadirlo', async () => {
+  const { PACKS } = await import('../server/templates.js');
+  for (const p of PACKS) for (const i of p.items) { const { data } = items.cleanItem(i); for (const k of ['text', 'rules', 'script', 'cards', 'options']) if (i[k]) assert.deepEqual(data[k], i[k], `${p.id}: ${i.text}`); }
+});
+
+test('sin proxy declarado, inventarse la dirección no salta los límites', async () => {
+  let ult; for (let i = 0; i < 60 && ult !== 429; i++) ult = (await call('POST', '/api/contacto', { name: 'A', email: 'a@b.es', body: 'Hola, una duda' }, { 'x-forwarded-for': `198.51.100.${i}`, 'cf-connecting-ip': `198.51.100.${i}` })).status;
+  assert.equal(ult, 429);
 });

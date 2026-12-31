@@ -6,6 +6,7 @@ import { movil } from './movil.js';
 const code = lastPath().toUpperCase(), KEY = `pina-${code}`, mem = {};
 const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return mem[k]; } }, set: (k, v) => { mem[k] = v; try { localStorage.setItem(k, v); } catch { /* navegación privada */ } }, del: (k) => { delete mem[k]; try { localStorage.removeItem(k); } catch { /* nada */ } } };
 app.className = 'movil';
+let carton = null;
 let send;
 
 async function join(notice) {
@@ -35,7 +36,11 @@ function play(token) {
   keepAwake();
   const cartones = { get: (id) => store.get(`${KEY}-${id}-${token.slice(0, 8)}`), set: (id, v) => store.set(`${KEY}-${id}-${token.slice(0, 8)}`, v) };
   send = connect({ role: 'player', code, token }, {
-    state: (s) => { document.title = `${s.title} · ${MARCA}`; vestir(document.documentElement, s.look); conFoco(app, () => show(movil(s, send, cartones))); },
+    state: (s) => { document.title = `${s.title} · ${MARCA}`; vestir(document.documentElement, s.look);
+      // Al salir una bola solo cambia la cabecera: si se rehiciera el cartón, se perdería el toque de quien está marcando.
+      const c = s.item?.type === 'bingo' && s.phase === 'open' && s.card ? JSON.stringify([s.item, s.round, s.card, s.line, s.me, s.look, s.pide]) : null;
+      if (c && c === carton && app.querySelector('.bingocab')) return app.querySelector('.bingocab').replaceWith(h('div', {}, movil(s, send, cartones)).querySelector('.bingocab'));
+      carton = c; conFoco(app, () => show(movil(s, send, cartones))); },
     gone: () => { store.del(KEY); join('La partida anterior ha terminado. Entra otra vez para jugar.'); },
   });
 }

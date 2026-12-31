@@ -1,4 +1,4 @@
-import { contraste, HEX, IDEAS, MARCA, MAX_EQUIPOS, MAX_NOMBRE_EQUIPO, MAX_PETICIONES, MUSICAS, musicaDe, number, PRUEBAS, TEMAS, TIPOS } from './catalogo.js';
+import { bingoDe, BINGOS, CONOCERSE, contraste, HEX, IDEAS, MARCA, MAX_EQUIPOS, MAX_NOMBRE_EQUIPO, MAX_PETICIONES, MUSICAS, musicaDe, number, PRUEBAS, TEMAS, TIPOS } from './catalogo.js';
 import { act, api, app, conFoco, confirmar, euros, failPage, h, lastPath, LETTERS, num, plural, show, shrink, toast, vestir } from './comun.js';
 import { ajusta, marco } from './escena.js';
 import { icono, logo } from './marca.js';
@@ -6,11 +6,11 @@ import { crearSonido } from './sonido.js';
 
 const id = lastPath(), url = `/api/eventos/${id}`;
 const NEW = {
-  quiz: { options: ['', '', '', ''], correct: -1, time: 20 }, poll: { options: ['', '', ''], time: 20 }, numero: { answer: null, unit: '', time: 30 },
-  orden: { options: ['', '', '', ''], time: 40 }, pulsador: { answer: '' }, nube: { time: 40 }, text: { time: 60 }, slide: {}, bingo: { text: 'Bingo musical', songs: [] },
+  quiz: { options: ['', '', '', ''], correct: -1, time: 20 }, poll: { options: ['', '', ''], time: 20 }, union: { options: ['', '', ''], time: 20 }, numero: { answer: null, unit: '', time: 30 },
+  orden: { options: ['', '', '', ''], time: 40 }, pulsador: { answer: '' }, nube: { time: 40 }, text: { time: 60 }, slide: {}, bingo: { text: 'Bingo', modo: 'numeros', songs: [] },
   reto: { rules: '', script: '', cards: [], visible: false, together: false, points: 200, time: 60 },
 };
-const LIMITE = { quiz: [2, 4], poll: [2, 4], orden: [3, 5] };
+const LIMITE = { quiz: [2, 4], poll: [2, 4], union: [2, 4], orden: [3, 5] };
 app.className = 'ancho';
 let ev, pricing, packs, tab = 'pruebas', openItem = null, dirty = false, saving = null, saveTimer, resuelta = false, autoTocado = false, sonidoTocado = false, avisado = false;
 const ventana = Math.random().toString(36).slice(2, 14);
@@ -56,10 +56,11 @@ function pintaVista() {
   const it = tab === 'pruebas' && openItem;
   let s = { ...base, phase: 'lobby' };
   if (it) {
-    const n = { quiz: [3, 14, 2, 5], poll: [9, 6, 4, 2] }[it.type], opts = it.options?.map((o, i) => o || `Opción ${LETTERS[i]}`);
-    s = { ...base, phase: resuelta && it.type !== 'slide' ? 'reveal' : 'open', index: ev.items.indexOf(it) + 1, total: ev.items.length, count: 24, answered: 15, frozen: Math.round((it.time || 0) * .7), buzz: [], drawn: resuelta ? 1 : 3, songs: (it.songs || []).filter((x) => x.trim()).slice(0, 3), bingo: 'Lucía', tarjeta: it.visible ? it.cards?.[0] : undefined,
+    const n = { quiz: [3, 14, 2, 5], poll: [9, 6, 4, 2], union: [9, 6, 4, 2] }[it.type], opts = it.options?.map((o, i) => o || `Opción ${LETTERS[i]}`);
+    s = { ...base, phase: resuelta && it.type !== 'slide' ? 'reveal' : 'open', index: ev.items.indexOf(it) + 1, total: ev.items.length, count: 24, answered: 15, frozen: Math.round((it.time || 0) * .7), buzz: [], drawn: resuelta ? 1 : 3, songs: it.modo === 'numeros' ? ['7', '63', '22'] : (it.songs || []).filter((x) => x.trim()).slice(0, 3), shown: bingoDe(it) !== BINGOS.musica, bingo: 'Lucía', tarjeta: it.visible ? it.cards?.[0] : undefined,
       reto: it.type === 'reto' ? { rules: it.rules, together: it.together, valor: it.points, equipos: ev.config.teams.length ? ev.config.teams : [''], puntos: (ev.config.teams.length ? ev.config.teams : ['']).map((_, i) => [3, 2, 1][i] || 0), turno: 0, estado: it.visible ? 'corre' : 'antes', hechas: 3 } : undefined,
       item: { ...it, options: opts, text: it.text || (it.type === 'slide' && it.image ? '' : 'Tu pregunta saldrá aquí') }, counts: n && opts.map((_, i) => n[i]), correct: it.type === 'quiz' && it.correct >= 0 ? it.correct : undefined, answer: it.type === 'numero' ? it.answer ?? 0 : it.answer,
+      union: (ev.config.teams.length ? ev.config.teams : ['']).slice(0, 4).map((name, i) => ({ name, juntos: 5 - i, de: 5, points: 1000 - i * 250 })),
       near: [{ name: 'Lucía', avatar: [2, 1, 4], value: it.answer ?? 0, points: 1000 }], solution: opts, perfect: 4, winner: { name: 'Lucía', avatar: [2, 1, 4] }, texts: [{ name: 'Lucía', text: 'Aquí saldrán las respuestas' }], cloud: [{ w: 'aquí', n: 3 }, { w: 'saldrán', n: 2 }, { w: 'palabras', n: 4 }] };
   }
   conFoco(vista, () => vista.replaceChildren(h('div', { inert: true }, marco(s)), ...(it && it.type !== 'slide' ? [h('div', { class: 'conmuta', role: 'group', 'aria-label': 'Qué ver' }, [['Mientras juegan', false], ['Resultado', true]].map(([l, v]) => h('button', { type: 'button', 'aria-pressed': String(resuelta === v), onclick: () => { resuelta = v; pintaVista(); } }, l)))] : [h('p', { class: 'suave' }, it ? 'Así saldrá en la pantalla grande' : 'Pantalla de entrada')])));
@@ -90,14 +91,16 @@ function editor(it) {
       it.options.splice(i, 1); if (it.correct === i) it.correct = -1; else if (it.correct > i) it.correct--; touch(it); drawOpts(); } }, 'Quitar'))),
   ...(it.options.length < max ? [h('button', { type: 'button', class: 'enlace', onclick: () => { it.options.push(''); touch(it); drawOpts(); } }, 'Añadir opción')] : [])), '.enlace');
   if (opts) vestir(opts, ev.config.look), drawOpts();
-  const ayuda = { quiz: 'Toca la letra de la respuesta correcta.', poll: 'Sin respuesta correcta: se ve qué vota la sala.', orden: 'Escríbelas en el orden bueno. En los móviles saldrán mezcladas.' }[it.type];
+  const ayuda = { quiz: 'Toca la letra de la respuesta correcta.', poll: 'Sin respuesta correcta: se ve qué vota la sala.', union: 'Ninguna es la correcta: puntúa el equipo que más coincide. Funciona mejor con equipos, que se ponen en Ajustes.', orden: 'Escríbelas en el orden bueno. En los móviles saldrán mezcladas.' }[it.type];
   const cifra = it.type === 'numero' && h('input', { value: it.answer === null || it.answer === undefined ? '' : num(it.answer), inputmode: 'decimal', maxlength: 20, placeholder: '1.250', oninput: (e) => { it.answer = number(e.target.value); touch(it); } });
   return h('div', { class: 'pila cuerpo' },
     h('label', { class: 'campo' }, it.type === 'slide' ? 'Texto' : it.type === 'bingo' ? 'Título' : it.type === 'reto' ? 'Nombre del reto' : 'Pregunta', h('textarea', { rows: 2, maxlength: 240, value: it.text || '', oninput: set('text') })),
     opts && h('div', { class: 'pila corta' }, h('p', { class: 'suave' }, ayuda), opts),
     it.type === 'numero' && h('div', { class: 'par' }, h('label', { class: 'campo' }, 'Cifra correcta', cifra), h('label', { class: 'campo' }, 'Unidad (si hace falta)', h('input', { value: it.unit || '', maxlength: 16, placeholder: 'años, km, €…', oninput: set('unit') }))),
     it.type === 'pulsador' && h('label', { class: 'campo' }, 'Respuesta', h('small', {}, 'Solo la ves tú en el mando, hasta que se resuelve.'), h('input', { value: it.answer || '', maxlength: 120, oninput: set('answer') })),
-    it.type === 'bingo' && h('label', { class: 'campo' }, 'Canciones', h('small', {}, 'Una por línea, 16 como mínimo. La música la pones tú desde tu equipo.'),
+    it.type === 'bingo' && h('label', { class: 'campo' }, 'Tipo de bingo', h('select', { onchange: (e) => { const antes = BINGOS[it.modo || 'musica'].title; it.modo = e.target.value; if (it.modo !== 'numeros' && it.songs[0] === '1') it.songs = []; if (!it.text || it.text === antes) it.text = BINGOS[it.modo].title; touch(it); draw(); } }, Object.entries(BINGOS).map(([v, b]) => h('option', { value: v, selected: (it.modo || 'musica') === v }, b.name)))),
+    it.type === 'bingo' && it.modo === 'numeros' && h('p', { class: 'suave' }, 'Del 1 al 90. La pantalla saca las bolas y cada móvil recibe su cartón. No hay nada más que preparar.'),
+    it.type === 'bingo' && it.modo !== 'numeros' && h('label', { class: 'campo' }, it.modo === 'palabras' ? 'Palabras o frases' : 'Canciones', h('small', {}, it.modo === 'palabras' ? 'Una por línea, 16 como mínimo: productos, nombres del equipo, frases que se oyen en la oficina…' : 'Una por línea, 16 como mínimo. La música la pones tú desde tu equipo.'),
       h('textarea', { rows: 10, value: (it.songs || []).join('\n'), oninput: set('songs', (v) => v.split('\n')) })),
     it.type === 'reto' && [
       h('label', { class: 'campo' }, 'Reglas', h('small', {}, 'Salen en la pantalla grande y en los móviles.'), h('textarea', { rows: 3, maxlength: 240, value: it.rules, oninput: set('rules') })),
@@ -108,7 +111,7 @@ function editor(it) {
     !['bingo', 'reto'].includes(it.type) && photoField(it),
     h('div', { class: 'fila' }, it.time && h('label', { class: 'campo tiempo' }, it.type === 'reto' ? 'Tiempo por turno' : 'Tiempo', h('select', { onchange: set('time', Number) }, [...new Set([...(it.type === 'reto' ? [30, 45, 60, 90, 120, 180, 300] : [10, 15, 20, 30, 40, 60, 90, 120]), it.time])].sort((a, b) => a - b).map((t) => h('option', { value: t, selected: t === it.time }, `${t} s`)))),
       it.type === 'reto' && h('label', { class: 'campo tiempo' }, 'Por acierto', h('select', { onchange: set('points', Number) }, [...new Set([100, 200, 300, 500, 1000, it.points])].sort((a, b) => a - b).map((t) => h('option', { value: t, selected: t === it.points }, `${num(t)} puntos`)))),
-      ['quiz', 'numero', 'orden', 'pulsador'].includes(it.type) && casilla(it, 'double', 'Vale doble', 'El doble de puntos'), it.type === 'quiz' && casilla(it, 'unveil', 'Descubrir la foto', 'Empieza borrosa y se aclara')));
+      ['quiz', 'numero', 'orden', 'pulsador', 'union'].includes(it.type) && casilla(it, 'double', 'Vale doble', 'El doble de puntos'), it.type === 'quiz' && casilla(it, 'unveil', 'Descubrir la foto', 'Empieza borrosa y se aclara')));
 }
 let arrastra = null;
 function drawItems() {
@@ -130,11 +133,22 @@ function drawItems() {
         h('button', { type: 'button', class: 'btn chico', onclick: async () => { if (await confirmar('¿Borrar esta prueba?', it.text)) { ev.items.splice(ev.items.indexOf(it), 1); if (openItem === it) openItem = null; touch(); draw(); } } }, 'Borrar'))),
     openItem === it && editor(it)))),
     !locked() && h('section', { class: 'anadir' }, h('h2', {}, 'Añadir una prueba'), h('div', { class: 'galeria' }, Object.entries(PRUEBAS).map(([t, p]) => h('button', { type: 'button', onclick: t === 'reto' ? act(() => biblioteca('retos')) : () => add({ type: t, text: '', ...structuredClone(NEW[t]) }) }, icono(t), h('span', {}, h('strong', {}, p.name), p.desc))),
-      h('button', { type: 'button', class: 'biblio', onclick: act(() => biblioteca()) }, h('span', {}, h('strong', {}, 'Elegir de la biblioteca'), 'Preguntas ya escritas, por temas'))))];
+        h('button', { type: 'button', class: 'biblio', onclick: act(() => biblioteca()) }, h('span', {}, h('strong', {}, 'Elegir de la biblioteca'), 'Juegos y preguntas ya escritos, por temas'))),
+      h('h3', {}, 'Para conoceros mejor'), h('p', { class: 'suave' }, 'Lo rellena cada persona desde su móvil, antes de empezar.'),
+      h('div', { class: 'galeria' }, CONOCERSE.map((j) => h('button', { type: 'button', onclick: () => conoceos(j) }, icono(j.icono), h('span', {}, h('strong', {}, j.name), j.desc)))))];
 }
 function add(...its) {
   if (its.some((x) => x.type === 'reto') && !ev.config.teams.length) { ev.config.teams = ['Equipo 1', 'Equipo 2']; toast('Hemos puesto dos equipos. Cambia los nombres en Ajustes.'); }
   its.forEach((it) => { it.issue = null; ev.items.push(it); }); openItem = its.length === 1 ? its[0] : null; resuelta = false; tab = 'pruebas'; touch(); draw(); document.querySelector('.items > li:last-child')?.scrollIntoView({ block: its.length === 1 ? 'start' : 'end', behavior: 'smooth' }); }
+// Pide a cada persona lo que hace falta para el juego. Cuando contesten, en «Invitados» se convierte en preguntas.
+function conoceos({ pide: [tipo, text] }) {
+  const l = ev.config.peticiones;
+  if (!l.some((p) => p.tipo === tipo && p.text === text)) {
+    if (l.length >= MAX_PETICIONES) return toast(`Caben ${MAX_PETICIONES} peticiones. Quita alguna en «Invitados».`);
+    l.push({ id: Math.random().toString(36).slice(2, 10), tipo, text }); touch();
+  }
+  tab = 'aportes'; draw(); scrollTo(0, 0); toast('Manda el enlace. Cuando contesten, pulsa «Hacer preguntas» aquí mismo.');
+}
 async function biblioteca(abre) {
   packs ??= await api('/api/biblioteca');
   const sel = new Set(), orden = [...packs].sort((a, b) => b.for.includes(ev.kind) - a.for.includes(ev.kind));
@@ -171,13 +185,15 @@ const contribUrl = () => `${location.origin}/aportar/${ev.contribToken}`;
 const copy = (text) => act(async () => { try { await navigator.clipboard.writeText(text); toast('Enlace copiado'); } catch { prompt('Copia el enlace:', text); } });
 // Convierte lo que ha contestado alguien en «¿quién ha sido?», con otros invitados como respuestas falsas.
 const nombre = (a) => a.trim().toLowerCase();
+const aPregunta = (c) => { const bien = Math.floor(Math.random() * c.options.length), o = c.options.slice(1); o.splice(bien, 0, c.options[0]); return { type: 'quiz', text: c.text, options: o, correct: bien, time: 20 }; };
 function quienHaSido(c) {
+  if (c.kind === 'question') return aPregunta(c); // la mentira, ya con sus dos verdades
   const otros = [...new Map(ev.contribs.filter((x) => nombre(x.author) !== nombre(c.author)).map((x) => [nombre(x.author), x.author])).values()].sort(() => Math.random() - .5).slice(0, 3);
   if (!otros.length) otros.push('');
   const correct = Math.floor(Math.random() * (otros.length + 1)); otros.splice(correct, 0, c.author);
   return { type: 'quiz', text: c.image ? '¿De quién es esta foto?' : `¿Quién ha dicho esto? «${c.text.slice(0, 205)}»`, ...(c.image && { image: c.image, unveil: true }), options: otros, correct, time: 20 };
 }
-const usada = (c) => ev.items.some((it) => (c.image ? it.image === c.image : it.text === quienHaSido(c).text));
+const usada = (c) => ev.items.some((it) => (c.image ? it.image === c.image : c.kind === 'question' ? it.text === c.text && c.options.every((o) => it.options?.includes(o)) : it.text === quienHaSido(c).text));
 function peticiones() {
   const lista = ev.config.peticiones, cambia = () => { touch(); draw(); };
   const pon = (tipo, text) => { lista.push({ id: Math.random().toString(36).slice(2, 10), tipo, text }); cambia(); if (!text) document.querySelector('.peticiones li:last-child input')?.focus(); };
@@ -185,7 +201,7 @@ function peticiones() {
   return h('fieldset', { class: 'tarjeta pila', disabled: locked() }, h('h2', {}, '¿Qué quieres pedirles?'), h('p', { class: 'suave' }, 'Cada invitado lo contesta desde su móvil, de una en una. Luego lo conviertes en preguntas con un toque.'),
     lista.length > 0 && h('ol', { class: 'peticiones' }, lista.map((p, i) => {
       const r = ev.contribs.filter((c) => c.peticion?.id === p.id), libres = r.filter((c) => !usada(c));
-      return h('li', {}, h('select', { 'aria-label': 'Qué se pide', onchange: (e) => { p.tipo = e.target.value; touch(); } }, h('option', { value: 'foto', selected: p.tipo === 'foto' }, 'Foto'), h('option', { value: 'texto', selected: p.tipo === 'texto' }, 'Respuesta')),
+      return h('li', {}, h('select', { 'aria-label': 'Qué se pide', onchange: (e) => { p.tipo = e.target.value; touch(); } }, h('option', { value: 'foto', selected: p.tipo === 'foto' }, 'Foto'), h('option', { value: 'texto', selected: p.tipo === 'texto' }, 'Respuesta'), h('option', { value: 'mentira', selected: p.tipo === 'mentira' }, 'Dos verdades y una mentira')),
         h('input', { value: p.text, maxlength: 140, 'aria-label': `Petición ${i + 1}`, placeholder: 'Escribe aquí lo que pides', oninput: (e) => { p.text = e.target.value; touch(); } }),
         h('button', { type: 'button', class: 'btn chico', 'aria-label': `Quitar la petición ${i + 1}`, onclick: () => { lista.splice(i, 1); cambia(); } }, 'Quitar'),
         r.length > 0 && h('p', {}, h('span', {}, plural(r.length, 'respuesta', 'respuestas')), libres.length ? h('button', { type: 'button', class: 'btn chico fuerte', onclick: act(async () => {
@@ -210,14 +226,14 @@ function drawContribs() {
     if (c.status !== st) await api(`${url}/aportaciones/${c.id}`, { status: st }, 'PATCH');
     c.status = st;
     if (c.peticion) add(quienHaSido(c));
-    else if (c.kind === 'question') { const bien = Math.floor(Math.random() * c.options.length), o = c.options.slice(1); o.splice(bien, 0, c.options[0]); add({ type: 'quiz', text: c.text, options: o, correct: bien, time: 20 }); }
+    else if (c.kind === 'question') add(aPregunta(c));
     else if (c.kind === 'photo') add({ type: 'quiz', text: '¿Quién sale en esta foto?', image: c.image, unveil: true, options: ['', '', ''], correct: -1, time: 20 });
     else add({ type: 'quiz', text: c.text, options: ['Verdad', 'Mentira'], correct: 0, time: 20 });
   });
   const card = (c) => h('li', { class: 'aporte' },
     c.image && h('img', { src: `/media/${c.image}`, alt: `Foto de ${c.author}`, loading: 'lazy' }),
-    c.text && h('p', {}, c.text), c.options && h('ul', {}, c.options.map((o, i) => h('li', {}, i ? o : `${o} (la buena)`))),
-    h('small', {}, c.peticion ? `${c.author}, a «${c.peticion.text}»` : `De ${c.author}`),
+    c.text && h('p', {}, c.text), c.options && h('ul', {}, c.options.map((o, i) => h('li', {}, i ? o : `${o} (${c.peticion ? 'la mentira' : 'la buena'})`))),
+    h('small', {}, c.peticion && c.kind !== 'question' ? `${c.author}, a «${c.peticion.text}»` : `De ${c.author}`),
     h('div', { class: 'fila' },
       c.kind !== 'question' && (c.status === 'approved' ? h('button', { class: 'btn chico', onclick: change(c, 'pending') }, 'Quitar del muro') : h('button', { class: 'btn chico fuerte', onclick: change(c, 'approved') }, 'Poner en el muro')),
       h('button', { class: 'btn chico', onclick: use(c) }, 'Usar en una pregunta'),
@@ -311,6 +327,7 @@ try {
       h('div', { class: 'cabeza' }, h('div', {}, h('h1', {}, ev.title), status), h('div', { class: 'fila' }, h('a', { class: 'btn', href: `/pantalla/${ev.code}`, target: '_blank' }, 'Abrir pantalla'), h('button', { class: 'btn fuerte', onclick: act(async () => { await save(); if (!dirty) location.href = `/directo/${id}`; }) }, 'Ir al directo'))),
       h('section', { class: 'pila' }, tabs, body),
       h('aside', { class: 'pila' }, vista,
-        h('section', { class: 'tarjeta sala' }, h('img', { src: `/qr/jugar/${ev.code}`, alt: `Código QR para entrar en la sala ${ev.code}`, width: 110, height: 110 }), h('div', {}, h('p', {}, 'Código para jugar'), h('p', { class: 'codigo' }, ev.code), h('a', { href: `/cartel/${id}`, target: '_blank' }, 'Imprimir para las mesas'))), planBox())));
+        h('section', { class: 'tarjeta sala' }, h('img', { src: `/qr/jugar/${ev.code}`, alt: `Código QR para entrar en la sala ${ev.code}`, width: 110, height: 110 }), h('div', {}, h('p', {}, 'Código para jugar'), h('p', { class: 'codigo' }, ev.code), h('a', { href: `/cartel/${id}`, target: '_blank' }, 'Imprimir para las mesas'))), planBox(),
+        ev.kind === 'empresa' && pricing.medida && h('section', { class: 'tarjeta pila corta' }, h('h2', {}, '¿Te lo preparamos?'), h('p', {}, `Hacemos el juego con la historia y la gente de tu empresa. ${pricing.medida.desde ? `Desde ${euros(pricing.medida.desde * 100)}, a consultar.` : 'Precio a consultar.'}`), h('a', { href: '/a-medida', target: '_blank' }, 'Ver la preparación a medida')))));
   draw();
 } catch (e) { failPage(e.message, '/panel', 'Ver tus eventos'); }

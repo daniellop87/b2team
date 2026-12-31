@@ -11,7 +11,7 @@ Calcula una tarde, más lo que tarden en verificarte Stripe y el proveedor de co
 | Cuenta de Stripe | Cobrar con tarjeta |
 | Un correo con envío SMTP | Recuperar contraseñas, contestar mensajes y mandar campañas |
 
-En el dominio, crea un registro `A` que apunte a la IP del servidor. En el servidor, abre los puertos 80 y 443.
+En el dominio, crea un registro `A` que apunte a la IP del servidor. En el servidor, abre los puertos 80 y 443. Con un túnel de Cloudflare no hace falta ninguna de las dos cosas.
 
 ## 2. Poner en marcha
 
@@ -26,6 +26,22 @@ Guarda el dominio, para no repetirlo en cada orden:
 ```bash
 echo "DOMINIO=hazpina.com" > .env
 ```
+
+Si la web sale a internet por un **túnel de Cloudflare**, ejecuta también esto. Así no se arranca Caddy ni se abren puertos, y la aplicación distingue a cada visitante. Si Caddy ya estaba en marcha en este servidor, quítalo antes, porque si no seguiría abierto a internet:
+
+```bash
+docker compose rm -sf caddy
+```
+
+Después activa el túnel:
+
+```bash
+echo "COMPOSE_FILE=compose.yml:compose.tunel.yml" >> .env
+```
+
+- En Cloudflare, el túnel tiene que apuntar a `http://localhost:3000`. Si ese puerto está ocupado, añade `PUERTO=3001` al mismo fichero y cámbialo también en el túnel.
+- Si `cloudflared` está en un contenedor, conéctalo a la red de la aplicación y usa `http://app:3000`.
+- No abras a internet el puerto de la aplicación: se fía de lo que dice Cloudflare sobre quién la visita.
 
 Prepara la carpeta de las copias:
 

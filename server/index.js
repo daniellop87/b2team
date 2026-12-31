@@ -41,7 +41,11 @@ console.error = (...x) => {
 };
 const app = express();
 app.disable('x-powered-by');
-if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
+const hayProxy = () => ['1', 'cloudflare'].includes(process.env.TRUST_PROXY);
+if (hayProxy()) app.set('trust proxy', 1);
+// Con un túnel de Cloudflare, la dirección de quien visita viene en esta cabecera, que siempre pone Cloudflare. Solo vale si no se puede llegar al servidor por otro camino.
+const deCloudflare = (req) => { const ip = process.env.TRUST_PROXY === 'cloudflare' && req.headers['cf-connecting-ip']; if (ip) req.headers['x-forwarded-for'] = ip; };
+app.use((req, _res, next) => { deCloudflare(req); next(); });
 
 class Fail extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const fail = (status, msg) => { throw new Fail(status, msg); };
@@ -219,13 +223,16 @@ const escribeLimit = limiter(8, 60 * 60e3), boletinLimit = limiter(10, 60 * 60e3
 // Un aviso como mucho cada hora, para enterarse sin tener el panel abierto.
 const avisoLimit = limiter(1, 60 * 60e3);
 const avisaContacto = () => { if (titular.correo && correoOn && avisoLimit('x')) responde(titular.correo, { subject: 'Mensajes nuevos en Haz Piña', body: 'Alguien ha escrito desde la web.\n\n**[Verlo en el panel](/admin#mensajes)**' }); };
-const ASUNTOS = ['duda', 'grande', 'ayuda', 'factura', 'denuncia'];
+const ASUNTOS = ['medida', 'duda', 'grande', 'ayuda', 'factura', 'denuncia'];
 app.post('/api/contacto', (req, res) => {
-  const b = req.body, email = str(b.email, 200).toLowerCase(), name = str(b.name, 80), body = String(b.body || '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim().slice(0, 4000);
+  const b = req.body, email = str(b.email, 200).toLowerCase(), name = str(b.name, 80);
+  // Lo que pregunta la página de preparación a medida va delante del mensaje.
+  const datos = b.tipo === 'medida' ? [['Empresa', b.empresa], ['Teléfono', b.telefono], ['Para cuándo', b.cuando], ['Cuánta gente', b.gente]].map(([k, v]) => [k, str(v, 120)]).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}\n`).join('') : '';
+  const body = String(b.body || '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim().slice(0, 4000);
   if (b.web) return res.json({ ok: true }); // campo trampa: solo lo rellenan los robots
   if (!escribeLimit(ipDe(req))) fail(429, 'Has mandado varios mensajes seguidos. Prueba dentro de un rato.');
   if (!name || !CORREO.test(email) || body.length < 5) fail(400, 'Rellena tu nombre, tu correo y el mensaje');
-  run('INSERT INTO mensajes (id, tipo, name, email, body, created) VALUES (?,?,?,?,?,?)', id(), ASUNTOS.includes(b.tipo) ? b.tipo : 'duda', name, email, body, Date.now());
+  run('INSERT INTO mensajes (id, tipo, name, email, body, created) VALUES (?,?,?,?,?,?)', id(), ASUNTOS.includes(b.tipo) ? b.tipo : 'duda', name, email, datos + (datos && '\n') + body, Date.now());
   avisaContacto(); res.json({ ok: true });
 });
 app.post('/api/boletin', (req, res) => {
@@ -241,7 +248,7 @@ app.post('/api/boletin/confirmar', (req, res) => { if (!confirma(conToken('bolet
 app.post('/api/boletin/baja', (req, res) => { daBaja(conToken('baja', req)); asegura(); res.json({ ok: true }); });
 app.post('/api/salir', (req, res) => { endSession(req, res); res.json({ ok: true }); });
 app.get('/api/yo', auth, (req, res) => { const u = pubUser(req.user); res.json({ ...u, billing: u.billing && !enApp(req), noticias: noticiasDe(req.user), opina: Boolean(get('SELECT 1 x FROM events WHERE user_id=? AND terminado IS NOT NULL', req.user.id)) && !get('SELECT 1 x FROM opiniones WHERE user_id=?', req.user.id) }); });
-app.get('/api/planes', (req, res) => res.json({ sofarra: enApp(req) ? null : SOFARRA, plans: enApp(req) ? {} : enVenta(), free: FREE_CAPACITY, paymentsOn: paymentsOn && !enApp(req), correoOn, enApp: enApp(req) }));
+app.get('/api/planes', (req, res) => res.json({ sofarra: enApp(req) ? null : SOFARRA, medida: !enApp(req) && web().medida ? { desde: web().medidaDesde } : null, plans: enApp(req) ? {} : enVenta(), free: FREE_CAPACITY, paymentsOn: paymentsOn && !enApp(req), correoOn, enApp: enApp(req) }));
 
 // ---------- eventos ----------
 const itemsOf = (evId) => all('SELECT * FROM items WHERE event_id=? ORDER BY pos', evId).map((i) => ({ id: i.id, type: i.type, data: JSON.parse(i.data) }));
@@ -294,8 +301,8 @@ app.put('/api/eventos/:id', auth, owned, (req, res) => {
   getRoom(req.ev.id, false)?.reload();
   res.json({ rev, issues: itemsOf(req.ev.id).map(issue) });
 });
-app.post('/api/eventos/:id/duplicar', auth, owned, (req, res) => res.json({
-  id: createEvent(req.user.id, req.ev.kind, `${req.ev.title} (copia)`.slice(0, 80), JSON.parse(req.ev.config), itemsOf(req.ev.id).map((i) => ({ type: i.type, ...i.data }))) }));
+const copiaEvento = (ev, uid, title) => createEvent(uid, ev.kind, title.slice(0, 80), JSON.parse(ev.config), itemsOf(ev.id).map((i) => ({ type: i.type, ...i.data })));
+app.post('/api/eventos/:id/duplicar', auth, owned, (req, res) => res.json({ id: copiaEvento(req.ev, req.user.id, `${req.ev.title} (copia)`) }));
 function deleteEvent(ev) {
   const media = [...itemsOf(ev.id).map((i) => i.data.image), ...contribsOf(ev.id).map((c) => c.image), JSON.parse(ev.config).look?.logo];
   dropRoom(ev.id);
@@ -348,7 +355,7 @@ app.post('/api/eventos/:id/mando', auth, owned, (req, res) => {
   if (typeof accion !== 'string' || !Object.hasOwn(MANDO, accion)) fail(400, `Esa acción no existe. Las que hay son: ${Object.keys(MANDO).join(', ')}`);
   if (['ir_a', 'expulsar', 'ocultar'].includes(accion) && !objeto) fail(400, 'Falta «objeto»');
   if (accion === 'expulsar' && !room.players.has(String(objeto))) fail(404, 'Ese participante no está');
-  room.command({ a: MANDO[accion], seq: room.state.seq, id: objeto, v: { ranking: 'ranking', album: 'wall', automatico: activo === true, sonido, reto_sumar: 1, reto_restar: -1 }[accion] });
+  room.command({ a: MANDO[accion], seq: room.state.seq, id: objeto, v: { ranking: 'ranking', album: 'wall', automatico: activo === true, bolas_solas: activo !== false, sonido, reto_sumar: 1, reto_restar: -1 }[accion] });
   if (!['automatico', 'sonido', 'expulsar'].includes(accion) && JSON.stringify(room.state) === antes) fail(409, 'Eso no se puede hacer en este momento del concurso');
   res.json(enDirecto(room));
 });
@@ -408,7 +415,7 @@ app.post('/api/aportar/:token', (req, res) => {
   const ev = byToken(req.params.token), b = req.body, author = str(b.author, 40), text = str(b.text, 240);
   if (!author) fail(400, 'Escribe tu nombre');
   const pide = b.peticion !== undefined && (cleanConfig(JSON.parse(ev.config), ev.kind).peticiones.find((p) => p.id === b.peticion && p.text) || fail(409, 'Quien organiza ha cambiado las preguntas. Recarga la página.'));
-  if (pide) b.kind = pide.tipo === 'foto' ? 'photo' : 'anecdote';
+  if (pide) b.kind = { foto: 'photo', mentira: 'question' }[pide.tipo] || 'anecdote';
   // Un tope por persona, y otro por evento para el disco: así nadie llena solo el álbum de los demás.
   let quien = /(?:^|;\s*)quien=([a-f0-9]{24})/.exec(req.headers.cookie || '')?.[1];
   if (!quien) res.cookie('quien', (quien = id()), { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 30 * 864e5 });
@@ -417,7 +424,11 @@ app.post('/api/aportar/:token', (req, res) => {
   if (!['photo', 'anecdote', 'question'].includes(b.kind)) fail(400, 'Elige qué quieres mandar');
   if (get('SELECT COUNT(*) n FROM contribs WHERE event_id=?', ev.id).n >= MAX_CONTRIBS) fail(409, 'El álbum está completo. ¡Gracias igualmente!');
   const data = { text };
-  if (b.kind === 'question') {
+  if (b.kind === 'question' && pide) {
+    // La mentira va primero: es la respuesta que hay que acertar.
+    data.options = [0, 1, 2].map((i) => str(b.options?.[i], 80)); data.text = `¿Cuál es la mentira de ${author}?`;
+    if (new Set(data.options.map((o) => o.toLowerCase())).size < 3 || data.options.includes('')) fail(400, 'Escribe dos verdades y una mentira, las tres distintas');
+  } else if (b.kind === 'question') {
     data.options = (Array.isArray(b.options) ? b.options : []).map((o) => str(o, 80)).filter(Boolean).slice(0, 4);
     if (!text || data.options.length < 2) fail(400, 'Escribe la pregunta, la respuesta buena y al menos una falsa');
   } else if (b.kind === 'anecdote' && !text) fail(400, pide ? 'Escribe tu respuesta' : 'Cuenta la anécdota');
@@ -444,7 +455,7 @@ app.get('/.well-known/assetlinks.json', (_req, res) => res.json(ANDROID_SHA256 ?
 app.get('/.well-known/apple-app-site-association', (_req, res) => res.json({ applinks: { details: APPLE_EQUIPO ? [{ appIDs: [`${APPLE_EQUIPO}.${APP_ID}`], components: ENLACES.map((p) => ({ '/': p })) }] : [] } }));
 const page = (file) => comprimido(pagina(PUBLIC, file), 'text/html');
 montarApi(app, { auth, fail, confirmPass, baseUrl, ipDe, puerto: () => server.address().port });
-montarAdmin(app, { auth, fail, confirmPass, borraCuenta, baseUrl, borraEvento: async (ev) => { await sinPagosAMedias(ev.user_id, (c) => c.event_id === ev.id); deleteEvent(ev); } });
+montarAdmin(app, { auth, fail, confirmPass, borraCuenta, copiaEvento, baseUrl, borraEvento: async (ev) => { await sinPagosAMedias(ev.user_id, (c) => c.event_id === ev.id); deleteEvent(ev); } });
 montarWeb(app, { baseUrl, enApp, cuenta, fail });
 // Los enlaces de los correos abren una página con un botón: algunos antivirus visitan los enlaces solos.
 const boton = (accion, token, texto, bien) => `<form data-accion="${accion}" data-token="${esc(token)}" data-bien="${bien}"><button class="btn fuerte">${texto}</button><p class="dicho" role="status"></p></form>`;
@@ -474,7 +485,8 @@ server.on('upgrade', (req, socket, head) => {
   socket.on('error', () => socket.destroy());
   if (req.url !== '/ws' || !sameOrigin(req)) return socket.destroy();
   // Igual que req.ip: detrás del servidor web, la última dirección la escribe él y no se puede inventar.
-  req.ip = (process.env.TRUST_PROXY === '1' && String(req.headers['x-forwarded-for'] || '').split(',').pop().trim()) || socket.remoteAddress;
+  deCloudflare(req);
+  req.ip = (hayProxy() && String(req.headers['x-forwarded-for'] || '').split(',').pop().trim()) || socket.remoteAddress;
   // En un local todos salen por la misma dirección: un abuso no puede dejar fuera al mando ni a la tele de la casa.
   if ((!wsLimit(ipDe(req)) || (sinSaludo.get(ipDe(req)) || 0) >= 600) && !userOf(req)) return socket.end('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n');
   wss.handleUpgrade(req, socket, head, (ws) => connect(ws, req));

@@ -1,5 +1,6 @@
 // Lo que dice el presentador en cada momento. Funciones puras: reciben el estado de la pantalla y devuelven una frase.
 import { num, plural } from './texto.js';
+import { bingoDe } from './catalogo.js';
 
 const pick = (list, i = 0) => list[Math.abs(i) % list.length];
 const lista = (a) => (a.length < 2 ? a[0] : `${a.slice(0, -1).join(', ')} y ${a.at(-1)}`);
@@ -9,9 +10,11 @@ export const INVITA = ['Saca el móvil, escanea el código y entra a jugar.', 'T
 
 export function anuncia(s) {
   const it = s.item, saludo = s.index === 1 ? '¡Empezamos!' : s.index === s.total && s.total > 2 ? 'Última prueba.' : '';
-  const regla = { pulsador: 'Al pulsador.', numero: 'A ojo.', orden: 'Pon orden.', bingo: 'Marca las canciones que reconozcas.', nube: 'En una palabra.' }[it.type] || '';
+  const regla = { pulsador: 'Al pulsador.', numero: 'A ojo.', orden: 'Pon orden.', bingo: `${bingoDe(it).regla}.`, nube: 'En una palabra.', union: 'Haz piña. Sin hablar, contesta lo mismo que tu equipo.' }[it.type] || '';
   return [saludo, it.double && 'Esta vale doble.', it.type === 'bingo' ? `${it.text}.` : regla, it.type === 'bingo' ? regla : it.text].filter(Boolean).join(' ');
 }
+// Lo que sale en el bingo. Los números de dos cifras se repiten cifra a cifra, como en las salas.
+export const bola = (s) => { const x = s.songs?.at(-1); return !x || !s.shown || !['numeros', 'palabras'].includes(s.item.modo) ? '' : s.item.modo === 'numeros' && x > 9 ? `${x}. ${[...x].join(', ')}.` : `${x}.`; };
 // Un reto presencial: las reglas al empezar, y de quién es el turno.
 export const reto = (s) => { const r = s.reto, e = r.equipos[r.turno]; return `${s.item.text}. ${r.rules} ${!r.together && e ? `Empieza ${e}.` : ''}`; };
 export const turno = (s) => { const r = s.reto; return r.estado === 'fin' ? '¡Tiempo!' : r.estado === 'antes' && r.equipos[r.turno] ? `Turno de ${r.equipos[r.turno]}.` : ''; };
@@ -27,6 +30,12 @@ export function resultado(s) {
     case 'orden': return s.perfect ? `${plural(s.perfect, 'persona lo ha clavado', 'personas lo han clavado')}.` : 'Nadie ha acertado el orden completo.';
     case 'pulsador': return s.winner ? `¡Correcto! Punto para ${s.winner.name}.` : `Nadie lo ha sabido. ${s.answer ? `Era: ${s.answer}.` : ''}`;
     case 'poll': { const max = Math.max(...s.counts); if (!max) return ''; const g = it.options.filter((_, i) => s.counts[i] === max); return g.length > 1 ? `Hay empate entre ${lista(g)}.` : `La sala ha elegido: ${g[0]}.`; }
+    case 'union': {
+      const u = s.union || [], g = u.filter((x) => x.points && x.points === u[0].points);
+      if (!g.length) return u.length ? 'Hoy cada cual va por su lado.' : '';
+      if (!g[0].name) return g[0].juntos === g[0].de ? '¡Habéis hecho piña! Todos lo mismo.' : `Habéis coincidido ${g[0].juntos} de ${g[0].de}.`;
+      return g.length > 3 ? `${g.length} equipos empatan en cabeza.` : g[0].juntos === g[0].de ? `¡${lista(g.map((x) => x.name))} ${g.length > 1 ? 'hacen' : 'hace'} piña! Todos lo mismo.` : `Quien más coincide: ${lista(g.map((x) => x.name))}.`;
+    }
     case 'nube': return s.cloud?.[0]?.n > 1 ? `La palabra más repetida: ${s.cloud[0].w}.` : '';
     case 'reto': { const g = lideres(s.reto); return !g.length ? '' : g.length > 1 ? `Empate entre ${lista(g.slice(0, 4))}.` : `¡Gana ${g[0]}!`; }
     case 'bingo': return s.bingo ? `¡Bingo! ¡Bingo de ${s.bingo}!` : '';

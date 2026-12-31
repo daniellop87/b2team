@@ -1,6 +1,6 @@
 // Todo lo que se puede hacer desde fuera con una clave de acceso. De esta lista salen los permisos de la API,
 // las herramientas del servidor MCP y la documentación. Lo que no está aquí no se puede hacer con una clave.
-import { MUSICAS, PRUEBAS, TEMAS, TIPOS } from '../public/js/catalogo.js';
+import { BINGOS, MUSICAS, PRUEBAS, TEMAS, TIPOS } from '../public/js/catalogo.js';
 
 export const PERMISOS = {
   leer: ['Ver mis eventos', 'Preguntas, resultados y lo que mandan los invitados.'],
@@ -15,15 +15,15 @@ const t = (description, x = {}) => ({ type: 'string', description, ...x }), n = 
 const de = (o, description) => ({ type: 'string', enum: Object.keys(o), description }), uno = (l, description) => ({ type: 'string', enum: l, description }), obj = (properties, description, x = {}) => ({ type: 'object', description, properties, ...x });
 const ID = { id: t('Identificador del evento') }, pag = n('Página, empezando por 0', { minimum: 0 }), q = t('Texto que buscar'), dias = { type: 'integer', enum: [7, 30, 90, 365], description: 'Cuántos días hacia atrás' };
 const ITEM = obj({
-  type: de(PRUEBAS, 'Tipo de prueba'), text: t('Pregunta o texto (hasta 240 letras)'), options: { type: 'array', items: { type: 'string' }, description: 'Opciones: de 2 a 4 en quiz y poll; de 3 a 5 en orden, ya en el orden correcto' },
+  type: de(PRUEBAS, 'Tipo de prueba'), text: t('Pregunta o texto (hasta 240 letras)'), options: { type: 'array', items: { type: 'string' }, description: 'Opciones: de 2 a 4 en quiz, poll y union; de 3 a 5 en orden, ya en el orden correcto' },
   correct: n('En quiz: posición de la respuesta correcta, empezando por 0'), answer: { type: ['string', 'number'], description: 'En numero, la cifra. En pulsador, la respuesta que ve quien presenta' }, unit: t('En numero: unidad, como «metros»'),
-  time: n('Segundos para contestar'), double: si('Vale el doble de puntos'), songs: { type: 'array', items: { type: 'string' }, description: 'En bingo: 16 canciones o más, como «Título – Artista»' }, image: t('Nombre de la foto que devuelve evento_foto'),
+  time: n('Segundos para contestar'), double: si('Vale el doble de puntos'), songs: { type: 'array', items: { type: 'string' }, description: 'En bingo musical, 16 canciones o más, como «Título – Artista». En el de palabras, 16 palabras o frases cortas o más, por ejemplo de la empresa. En el de números no hace falta' }, modo: uno(Object.keys(BINGOS), 'Tipo de bingo. Si falta, es musical'), image: t('Nombre de la foto que devuelve evento_foto'),
   rules: t('En reto: reglas que salen en la pantalla (hasta 240 letras)'), script: t('En reto: qué hace falta y qué decir. Solo lo ve quien presenta'), cards: { type: 'array', items: { type: 'string' }, description: 'En reto: tarjetas, una por acierto (películas, palabras…)' },
   visible: si('En reto: enseñar las tarjetas en la pantalla'), together: si('En reto: todos los equipos a la vez, en lugar de por turnos'), points: n('En reto: puntos por acierto, de 50 a 2000'),
 }, 'Una prueba del concurso', { required: ['type'] });
 const CONFIG = obj({
   teams: { type: 'array', items: { type: 'string' }, description: 'Nombres de los equipos. Vacío, se juega por libre' }, auto: si('Que avance solo'),
-  peticiones: { type: 'array', maxItems: 10, description: 'Lo que se pide a cada invitado antes del evento. Lista completa: sustituye a la que haya', items: obj({ id: t('El que tenga, para no perder lo ya contestado'), tipo: uno(['foto', 'texto'], 'Qué se le pide'), text: t('La petición (hasta 140 letras)') }, 'Una petición', { required: ['tipo', 'text'] }) },
+  peticiones: { type: 'array', maxItems: 10, description: 'Lo que se pide a cada invitado antes del evento. Lista completa: sustituye a la que haya', items: obj({ id: t('El que tenga, para no perder lo ya contestado'), tipo: uno(['foto', 'texto', 'mentira'], 'Qué se le pide. mentira: dos verdades y una mentira'), text: t('La petición (hasta 140 letras)') }, 'Una petición', { required: ['tipo', 'text'] }) },
   look: obj({ theme: de(TEMAS, 'Estilo'), accent: t('Color principal, como #0c3a2d'), welcome: t('Mensaje de bienvenida'), logo: t('Foto subida con evento_foto') }, 'Aspecto'),
   sound: obj({ music: si('Música'), voice: si('Presentador con voz'), volume: n('De 0 a 10'), style: de(MUSICAS, 'Tipo de música') }, 'Sonido'),
 }, 'Ajustes. Solo cambian los que mandes');
@@ -31,7 +31,7 @@ const CONFIG = obj({
 // Orden que ve quien usa la API → orden interna de la partida.
 export const MANDO = {
   empezar: 'start', siguiente: 'next', ir_a: 'go', resultado: 'reveal', ranking: 'overlay', album: 'overlay', automatico: 'auto', sonido: 'sound', terminar: 'end', reiniciar: 'reset',
-  expulsar: 'kick', ocultar: 'hide', sacar_cancion: 'draw', mostrar_titulo: 'song', acierto: 'right', fallo: 'wrong',
+  expulsar: 'kick', ocultar: 'hide', sacar_cancion: 'draw', bolas_solas: 'solas', mostrar_titulo: 'song', acierto: 'right', fallo: 'wrong',
   reto_tiempo: 'crono', reto_acierto: 'punto', reto_pasar: 'pasa', reto_parar: 'para', reto_turno: 'turno', reto_sumar: 'marca', reto_restar: 'marca',
 };
 
@@ -52,7 +52,7 @@ const L = [
   ['aportaciones_enlace_nuevo', 'Cambia el enlace para invitados y borra lo que estaba sin aprobar.', 'eventos', 'POST', '/eventos/:id/enlace', ID, { borra: true }],
   ['biblioteca', 'Preguntas ya escritas, por temas, para añadirlas a un evento.', 'leer', 'GET', '/biblioteca'],
   ['directo_ver', 'Cómo va el concurso ahora: fase, prueba, participantes y clasificación.', 'leer', 'GET', '/eventos/:id/directo', ID],
-  ['directo_mando', 'Dirige el concurso como desde el mando. Mira antes directo_ver. acierto y fallo son del pulsador; sacar_cancion y mostrar_titulo, del bingo; las que empiezan por reto_, de los retos por equipos.', 'eventos', 'POST', '/eventos/:id/mando', { ...ID, accion: uno(Object.keys(MANDO), 'Qué hacer'), objeto: t('Con ir_a, el id de la prueba. Con expulsar u ocultar, el id del participante. Con reto_sumar y reto_restar, el nombre del equipo'), activo: si('Con automatico: ponerlo o quitarlo'), sonido: CONFIG.properties.sound }, { req: ['accion'], borra: (b) => b.accion === 'reiniciar' }],
+  ['directo_mando', 'Dirige el concurso como desde el mando. Mira antes directo_ver. acierto y fallo son del pulsador; sacar_cancion (saca la canción, la bola o la palabra) y mostrar_titulo son del bingo, y bolas_solas hace que salgan sin tocar nada; las que empiezan por reto_, de los retos por equipos.', 'eventos', 'POST', '/eventos/:id/mando', { ...ID, accion: uno(Object.keys(MANDO), 'Qué hacer'), objeto: t('Con ir_a, el id de la prueba. Con expulsar u ocultar, el id del participante. Con reto_sumar y reto_restar, el nombre del equipo'), activo: si('Con automatico: ponerlo o quitarlo'), sonido: CONFIG.properties.sound }, { req: ['accion'], borra: (b) => b.accion === 'reiniciar' }],
   ['pagar', 'Crea un enlace de pago de Stripe para que lo abra una persona. No cobra nada por sí solo.', 'eventos', 'POST', '/pagar', { plan: t('Plan, de planes_a_la_venta'), event: t('Evento, si el plan es por evento'), anual: si('Pagar el año entero') }, { req: ['plan'] }],
   ['facturas_enlace', 'Enlace al portal de Stripe con tus facturas. Quien lo abra también puede cancelar tus suscripciones.', 'eventos', 'POST', '/facturacion', {}, { delicado: true }],
 
@@ -68,6 +68,7 @@ const L = [
   ['admin_evento_ver', 'Contenido de un evento de un cliente, para atender una denuncia o dar soporte. Queda apuntado quién lo mira.', 'admin-leer', 'GET', '/admin/eventos/:id', ID],
   ['admin_evento_terminar', 'Termina un concurso en marcha de un cliente.', 'admin', 'POST', '/admin/eventos/:id/terminar', ID, { borra: true }],
   ['admin_evento_aforo', 'Cambia cuánta gente cabe en un evento.', 'admin', 'POST', '/admin/eventos/:id/aforo', { ...ID, aforo: n('Personas, de 0 a 2000') }, { req: ['aforo'] }],
+  ['admin_evento_entregar', 'Deja una copia de un evento tuyo en la cuenta de un cliente y le avisa por correo. Es el último paso de una preparación a medida: créalo antes en tu propia cuenta.', 'admin', 'POST', '/admin/eventos/:id/entregar', { ...ID, email: t('Correo de la cuenta del cliente') }, { req: ['email'], delicado: true }],
   ['admin_evento_borrar', 'Borra el evento de un cliente. No se puede recuperar.', 'admin', 'POST', '/admin/eventos/:id/borrar', ID, { borra: true }],
   ['admin_ventas', 'Pagos y suscripciones. Importes en céntimos.', 'admin-leer', 'GET', '/admin/ventas', { pag }],
   ['admin_ventas_csv', 'Descarga todas las ventas.', 'admin-leer', 'GET', '/admin/ventas.csv', {}, { api: true }],
@@ -83,7 +84,7 @@ const L = [
   ['admin_articulo_borrar', 'Borra un artículo.', 'admin', 'DELETE', '/admin/articulos/:id', { id: t('Identificador del artículo') }, { borra: true }],
   ['admin_foto', 'Sube una imagen para el blog y devuelve su dirección.', 'admin', 'POST', '/admin/foto', { photo: t('Imagen como data:image/jpeg;base64,…') }, { req: ['photo'] }],
   ['admin_web', 'Textos de la web: titular, aviso, preguntas, redes y si se admiten cuentas nuevas.', 'admin-leer', 'GET', '/admin/web'],
-  ['admin_web_cambiar', 'Cambia los textos de la web. Manda solo los que cambien; las dudas van siempre todas juntas.', 'admin', 'PUT', '/admin/web', { titular: t('Titular de la portada'), bajada: t('Texto de debajo'), boton: t('Botón principal'), aviso: t('Franja de aviso'), avisoEnlace: t('Enlace del aviso'), altas: si('Se pueden crear cuentas'), dudas: { type: 'array', items: { type: 'array', items: { type: 'string' } }, description: 'Preguntas de la portada: [[pregunta, respuesta], …]' }, ...Object.fromEntries(['instagram', 'tiktok', 'facebook', 'linkedin', 'whatsapp', 'verificaGoogle', 'verificaBing'].map((k) => [k, t(k)])) }],
+  ['admin_web_cambiar', 'Cambia los textos de la web. Manda solo los que cambien; las dudas van siempre todas juntas.', 'admin', 'PUT', '/admin/web', { titular: t('Titular de la portada'), bajada: t('Texto de debajo'), boton: t('Botón principal'), aviso: t('Franja de aviso'), avisoEnlace: t('Enlace del aviso'), altas: si('Se pueden crear cuentas'), medida: si('Se ofrece la preparación a medida'), medidaDesde: n('Precio desde el que parte la preparación a medida, en euros. 0: solo «a consultar»'), dudas: { type: 'array', items: { type: 'array', items: { type: 'string' } }, description: 'Preguntas de la portada: [[pregunta, respuesta], …]' }, ...Object.fromEntries(['instagram', 'tiktok', 'facebook', 'linkedin', 'whatsapp', 'verificaGoogle', 'verificaBing'].map((k) => [k, t(k)])) }],
   ['admin_marketing', 'Grupos de contactos, campañas y correos automáticos con sus resultados.', 'admin-leer', 'GET', '/admin/marketing'],
   ['admin_contactos', 'Contactos del boletín.', 'admin-leer', 'GET', '/admin/contactos', { q, pag }],
   ['admin_contactos_csv', 'Descarga los contactos.', 'admin-leer', 'GET', '/admin/contactos.csv', {}, { api: true }],

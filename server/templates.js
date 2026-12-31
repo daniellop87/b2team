@@ -1,5 +1,6 @@
 const q = (text, options, correct, extra) => ({ type: 'quiz', text, options, correct, ...extra });
 const poll = (text, options) => ({ type: 'poll', text, options });
+const union = (text, options) => ({ type: 'union', text, options });
 const near = (text, answer, unit, extra) => ({ type: 'numero', text, answer, unit, ...extra });
 const order = (text, options, extra) => ({ type: 'orden', text, options, ...extra });
 const buzz = (text, answer, extra) => ({ type: 'pulsador', text, answer, ...extra });
@@ -38,6 +39,7 @@ export function template(kind, who) {
       near('¿Cuántos años sumamos entre todos en la empresa?', null, 'años', sample),
       q('Dos verdades y una mentira: ¿cuál es la mentira?', ['Afirmación 1', 'Afirmación 2', 'Afirmación 3'], 2, sample),
       order('Ordena los hitos de la empresa, del primero al último', ['Hito 1', 'Hito 2', 'Hito 3'], sample),
+      union('¿Qué pedimos para compartir?', ['Croquetas', 'Bravas', 'Calamares', 'Tortilla']),
       poll('¿Cuál es la mejor hora para una reunión?', ['A primera hora', 'Antes de comer', 'Después de comer', 'Que sea un correo']),
       open('Da las gracias a alguien del equipo y cuenta por qué'),
     ];
@@ -86,7 +88,39 @@ const RETOS = [
   { type: 'reto', text: 'Relevos con cuchara', rules: 'Por relevos: llevad la pelota en la cuchara hasta la meta y volved. Si se cae, se empieza ese tramo. Gana el primer equipo que termine.', script: 'Hacen falta una cuchara y una pelota de pimpón por equipo. Marca la salida y la meta con sillas.', time: 180, points: 1000, together: true },
   { type: 'reto', text: 'La torre más alta', rules: 'Levantad la torre más alta que podáis con los vasos. Tiene que aguantar en pie cuando se acabe el tiempo.', script: 'Reparte los mismos vasos de plástico a cada equipo, unos 20.', time: 120, points: 1000, together: true },
 ];
+const JUNTOS = [
+  { type: 'reto', text: '¿Qué tenemos en común?', rules: 'Encontrad cinco cosas que tengáis en común todos los del equipo y que no se vean a simple vista. Gana el primer equipo que las tenga.', script: 'Cuando un equipo levante la mano, para el tiempo y que las lea en voz alta. Si valen, súmale un punto.', time: 180, points: 1000, together: true },
+  { type: 'reto', text: 'Contad hasta veinte', rules: 'Contad en voz alta hasta veinte, un número cada persona y sin acordar turnos. Si dos habláis a la vez, se empieza de cero.', script: 'Que cierren los ojos: es más difícil y más divertido. Si llegan a veinte, toca «¡Conseguido!».', time: 90, points: 1000 },
+  { type: 'reto', text: 'En fila y sin hablar', rules: 'Sin decir ni una palabra, poneos en fila por el día de vuestro cumpleaños, de enero a diciembre. Gana el primer equipo que acierte.', script: 'Para el tiempo cuando un equipo levante la mano y que diga cada uno su fecha. Si alguien está mal, siguen jugando los demás.', time: 180, points: 1000, together: true },
+  { type: 'reto', text: 'La estatua', rules: 'Entre todo el equipo, formad con el cuerpo lo que sale en la pantalla. Tenéis que participar todos.', script: 'Al acabar el tiempo, que se queden quietos. Dale el punto a la estatua que más te guste.', time: 45, points: 500, together: true, visible: true,
+    cards: ['Una piña', 'Un barco', 'La torre Eiffel', 'Un helicóptero', 'Un dragón', 'Una moto', 'Un castillo', 'Un pulpo', 'Una fuente', 'Un tren'] },
+  { type: 'reto', text: 'Dibujo a ciegas', rules: 'Una persona describe el dibujo sin decir qué es. El resto del equipo lo dibuja en el mismo papel, turnándose el rotulador. Vale si se reconoce.', script: 'Enseña la tarjeta solo a quien describe. Hacen falta papel y un rotulador por equipo.', time: 90, points: 300,
+    cards: ['Un gato con sombrero', 'Una casa con piscina', 'Un robot bailando', 'Un pez en bicicleta', 'Una vaca en la luna', 'Un pirata comiendo un helado', 'Un árbol con gafas', 'Un elefante con paraguas'] },
+  { type: 'reto', text: 'Busca a alguien que…', rules: 'Traed al centro a una persona de otro equipo que cumpla lo que sale en la pantalla. Gana el primer equipo que la encuentre.', script: 'Al llegar la primera pareja, para el tiempo, que lo cuente y súmale un punto. «Otra ronda» saca otra tarjeta.', time: 60, points: 300, together: true, visible: true,
+    cards: ['Hable tres idiomas', 'Toque un instrumento', 'Haya vivido en otro país', 'Tenga más de tres hermanos', 'No tome café', 'Haya corrido una carrera', 'Sepa hacer pan', 'Cumpla años este mes', 'Haya salido en la tele', 'Tenga un animal que no sea perro ni gato', 'Haya trabajado de camarero o camarera', 'Sepa silbar con los dedos'] },
+  { type: 'reto', text: 'La torre de papel', rules: 'Levantad la torre más alta que podáis solo con folios. Se pueden doblar y rasgar, pero no pegar. Tiene que aguantar en pie al acabar el tiempo.', script: 'Reparte diez folios a cada equipo. Al acabar, mide las torres y dale el punto a la más alta.', time: 300, points: 1000, together: true },
+  { type: 'reto', text: 'Espaguetis y una nube', rules: 'Construid la estructura más alta que se sostenga sola, con la nube de azúcar entera en lo alto.', script: 'Por equipo: 20 espaguetis, un metro de cinta adhesiva, un metro de cuerda y una nube de azúcar. Mejor de cuatro a seis personas. Avisa cuando quede poco: la nube pesa más de lo que parece.', time: 600, points: 2000, together: true },
+  { type: 'reto', text: 'La vara que flota', rules: 'Poneos en dos filas y sujetad la vara con los dedos índices estirados. Bajadla hasta el suelo sin que nadie despegue el dedo. Si alguien lo despega, se empieza de nuevo.', script: 'Hace falta una vara larga y ligera por turno, y de 6 a 14 personas. Parece fácil, pero la vara tiende a subir.', time: 180, points: 1000 },
+  { type: 'reto', text: 'El nudo humano', rules: 'En círculo, dad cada mano a una persona distinta que no tengáis al lado. Deshaced el nudo sin soltaros.', script: 'De 7 a 12 personas por círculo. Se puede girar la mano, pero no soltarla. Que nadie tire: si alguien está incómodo, se suelta y sigue. Dale el punto al primero que lo deshaga.', time: 300, points: 1000, together: true },
+  { type: 'reto', text: 'Campo de minas', rules: 'Una persona cruza la sala con los ojos cerrados. Su equipo la guía solo con la voz. Si toca un obstáculo, vuelve a empezar.', script: 'Reparte por el suelo vasos de plástico o cojines, nada con lo que se pueda tropezar. Acompaña a quien cruza. Cada persona que llega es un acierto.', time: 120, points: 500 },
+  { type: 'reto', text: 'La historia de una palabra', rules: 'Contad una historia entre todos, diciendo una sola palabra cada persona. Tiene que tener sentido y acabar antes de que se termine el tiempo.', script: 'La pantalla enseña cómo empieza. Si la historia llega al final, toca «¡Conseguido!».', time: 60, points: 500, visible: true,
+    cards: ['Aquel lunes, la jefa…', 'Nadie sabía por qué el ascensor…', 'En el fondo de la nevera…', 'El día que se fue la luz…', 'Todo empezó con un correo…', 'La maleta que no era nuestra…'] },
+  { type: 'reto', text: 'Preséntalo sin saber nada', rules: 'Una persona del equipo presenta en serio lo que sale en la pantalla, como si llevara años trabajando en ello. Gana la que más convenza.', script: 'Cuando acabe cada turno, que la sala aplauda. Con más aplausos, dale el punto con los botones del marcador.', time: 60, points: 500, visible: true,
+    cards: ['Un paraguas para peces', 'La reunión de cinco segundos', 'Una silla que da consejos', 'Zapatos para trabajar tumbado', 'Un café que se bebe mañana', 'La grapadora inteligente', 'Vacaciones en la fotocopiadora', 'Un despertador que pide perdón'] },
+  { type: 'reto', text: 'Torneo de piedra, papel o tijera', rules: 'Jugad contra gente de otros equipos. Quien pierde se pone detrás de quien le ha ganado y le anima. Al final quedan dos filas y una gran final.', script: 'Sirve para mucha gente a la vez y no hace falta nada. El punto es para el equipo de quien gane la final.', time: 180, points: 1000, together: true },
+  order('Os habéis quedado en la Luna. ¿Qué es más importante para sobrevivir? De más a menos, según la NASA', ['Botellas de oxígeno', 'Agua', 'Comida concentrada', 'Cuerda de nailon', 'Una caja de cerillas']),
+  union('Elegid el mismo color', ['Rojo', 'Azul', 'Verde', 'Amarillo']),
+  union('¿Qué pedimos para compartir?', ['Croquetas', 'Bravas', 'Calamares', 'Tortilla']),
+  union('Si nos perdemos, ¿dónde nos esperamos?', ['En la puerta', 'En la barra', 'En el baño', 'Donde lo dejamos']),
+  union('A una isla desierta nos llevamos…', ['Un cuchillo', 'Una cuerda', 'Un mechero', 'Una guitarra']),
+  union('Nos toca un premio entre todos. ¿Qué hacemos?', ['Un viaje', 'Una cena', 'Repartirlo', 'Otra fiesta']),
+];
+const bingo = (text, songs) => ({ type: 'bingo', text, modo: 'palabras', songs });
+const OFICINA = ['¿Se me oye?', 'Estás en silencio', 'Lo vemos en otra reunión', 'Te lo paso por correo', 'Para ayer', 'Es solo un momento', 'La impresora no va', '¿Quién ha dejado la taza?', 'Lo hablamos con un café', 'Comparto pantalla', 'Le doy una vuelta', 'A primera hora', 'Se ha caído la red', 'Estoy en otra llamada', 'Lo dejo por escrito', '¿Has probado a reiniciar?', 'Por alusiones', 'Cambio de última hora', 'Mañana sin falta', 'Eso siempre se ha hecho así', 'Una reunión corta', 'La contraseña ha caducado', 'Quedan cinco minutos', 'Feliz viernes'];
+const BODA = ['El primer baile', 'Una abuela bailando', 'Corbata en la cabeza', 'Alguien llora', '¡Que se besen!', 'Un brindis largo', 'Zapatos en la mano', 'El tío de los chistes', 'La conga', 'Foto con filtro', 'El ramo por los aires', 'Se acaba el jamón', 'Un vals', 'Alguien pide otra', 'El cuñado al micrófono', 'Un niño dormido', 'Foto de grupo', '«Paquito el Chocolatero»', 'Los del cole', 'Un discurso con papel'];
 export const PACKS = [
+  { id: 'bingos', name: 'Bingos', for: ['bar', 'empresa', 'cumple', 'boda', 'despedida'], items: [{ type: 'bingo', text: 'Bingo', modo: 'numeros' }, bingo('Bingo de la oficina', OFICINA), bingo('Bingo de la boda', BODA), { type: 'bingo', text: 'Bingo musical', songs: SONGS }] },
+  { id: 'juntos', name: 'Para hacer equipo', for: ['empresa', 'cumple', 'despedida', 'boda', 'bar'], items: JUNTOS },
   { id: 'retos', name: 'Retos por equipos', for: ['cumple', 'despedida', 'empresa', 'boda'], items: RETOS },
   { id: 'general', name: 'Cultura general', for: ['bar', 'empresa', 'cumple', 'despedida'], items: [
     q('¿Qué planeta está más cerca del Sol?', ['Venus', 'Mercurio', 'Marte', 'La Tierra'], 1),

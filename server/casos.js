@@ -1,12 +1,12 @@
 // Una página por cada tipo de cliente. Todo lo que se promete aquí lo hace la aplicación.
 export const CASOS = {
-  bares: { kind: 'bar', tema: 'Bares', plan: 'local', nav: 'Bares y pubs', ficha: 'Quiz por mesas, pulsador y bingo musical',
+  bares: { kind: 'bar', tema: 'Bares', plan: 'local', nav: 'Bares y pubs', ficha: 'Quiz por mesas, pulsador y bingo',
     titulo: 'Quiz para bares: monta tu noche de concurso', desc: 'Organiza un quiz o un bingo musical en tu bar con la tele que ya tienes. La gente juega con su móvil, por mesas y sin instalar nada. Pruébalo gratis.',
     h1: 'Dales un motivo para venir el martes', sub: 'Un quiz por mesas o un bingo musical en la tele de tu bar. Se entra con un QR, se juega con el móvil y tú puedes seguir en la barra.',
     puntos: [
       ['No necesitas a nadie que presente', 'Con el modo automático las preguntas pasan solas y la clasificación sale entre una y otra. Solo el pulsador, el bingo y los retos esperan a que tú sigas, y eso se hace desde tu móvil.', 'pregunta'],
       ['Las mesas compiten entre sí', 'Pones los nombres de los equipos y cada persona elige el suyo al entrar. La puntuación es la media del equipo, así que una mesa de dos puede ganar a una de ocho.', 'ranking'],
-      ['Bingo musical sin imprimir cartones', 'Cada móvil recibe un cartón distinto con las canciones que elijas. Tú las pones con tu equipo y Haz Piña comprueba quién canta línea y bingo.', 'bingo'],
+      ['Bingo sin imprimir cartones', 'De números, con la pantalla sacando las bolas, o musical, con las canciones que tú pongas. Cada móvil recibe un cartón distinto y Haz Piña comprueba quién canta línea y bingo.', 'bingo'],
       ['Con tu logotipo y tu color', 'La pantalla lleva el nombre del local, y hay un cartel con el QR listo para imprimir y dejar en las mesas.', 'lobby']],
     dudas: [['¿Cuánta gente puede jugar?', 'Con el plan {plan}, hasta {capacidad} personas por noche y todas las noches que quieras.'], ['¿Tengo permanencia?', 'No. Se paga mes a mes y lo cancelas desde tu panel cuando quieras.'], ['¿Y si la wifi del bar va mal?', 'Los clientes pueden jugar con sus datos. Lo que necesita buena conexión es el ordenador de la tele.']] },
   bodas: { kind: 'boda', tema: 'Bodas', plan: 'banquete', nav: 'Bodas', ficha: 'La historia de la pareja, contada por sus invitados',
@@ -43,6 +43,8 @@ export const CASOS = {
     puntos: [
       ['Hablan también los callados', 'Cada persona contesta desde su móvil o su ordenador. La nube de palabras enseña lo que piensa el grupo entero.', 'nube'],
       ['Funciona por videollamada', 'Compartes la pantalla del concurso y cada uno juega en su sitio. Quien está en remoto juega igual que quien está en la sala.', 'votacion'],
+      ['Juegos que hacen equipo', 'En «Haz piña» puntúa el equipo que piensa igual sin hablar. Y para conoceros, cada persona manda una foto de pequeño, o dos verdades y una mentira, y los demás adivinan.', 'union'],
+      ['Un bingo que habla de vosotros', 'Escribe vuestros productos, los nombres del equipo o las frases que se oyen cada semana. Haz Piña reparte un cartón distinto a cada persona y la pantalla las va sacando.', 'bingoempresa'],
       ['Retos para levantarse de la silla', 'Mímica, dibujar o construir la torre más alta, por equipos. La pantalla enseña las reglas, el tiempo y el marcador, y quien dirige ve en su móvil qué toca.', 'reto'],
       ['Con la imagen de tu empresa', 'Pones tu logotipo y tu color. Los equipos se pueden llamar como tus departamentos.', 'lobby'],
       ['Los resultados, en una hoja de cálculo', 'Descargas la clasificación al terminar.', 'ranking']],

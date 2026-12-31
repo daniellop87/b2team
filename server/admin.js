@@ -43,7 +43,7 @@ const busca = (q) => `%${str(q, 100).replace(/[\\%_]/g, '\\$&')}%`;
 const dias = (n) => Array.from({ length: n }, (_, i) => hoy(Date.now() - (n - 1 - i) * DIA));
 const tamano = (f) => { try { return fs.statSync(f).size; } catch { return 0; } };
 
-export function montarAdmin(app, { auth, fail, confirmPass, borraEvento, borraCuenta, baseUrl }) {
+export function montarAdmin(app, { auth, fail, confirmPass, borraEvento, borraCuenta, copiaEvento, baseUrl }) {
   // A quien no es administrador se le contesta como si esto no existiera.
   app.use('/api/admin', auth, (req, res, next) => { if (req.user.rol !== 'admin') fail(404, 'Esta página no existe'); res.set('Cache-Control', 'no-store'); next(); });
   const a = (metodo, ruta, fn) => app[metodo](`/api/admin${ruta}`, async (req, res) => { const r = await fn(req, res); if (!res.headersSent) res.json(r ?? { ok: true }); });
@@ -136,7 +136,7 @@ export function montarAdmin(app, { auth, fail, confirmPass, borraEvento, borraCu
   // Para atender una denuncia hace falta ver qué hay dentro. Queda apuntado quién lo ha mirado.
   a('get', '/eventos/:id', (req) => {
     const e = elEvento(req); anota(req, 'Contenido de un evento consultado', `${e.title} (${e.code})`);
-    return { ...evento(e), items: all('SELECT type, data FROM items WHERE event_id=? ORDER BY pos', e.id).map((i) => ({ type: i.type, ...JSON.parse(i.data) })), contribs: all('SELECT id, author, kind, status, media, data FROM contribs WHERE event_id=? ORDER BY created DESC LIMIT 200', e.id).map((c) => ({ ...c, ...JSON.parse(c.data), data: undefined })),
+    return { ...evento(e), mio: e.user_id === req.user.id, items: all('SELECT type, data FROM items WHERE event_id=? ORDER BY pos', e.id).map((i) => ({ type: i.type, ...JSON.parse(i.data) })), contribs: all('SELECT id, author, kind, status, media, data FROM contribs WHERE event_id=? ORDER BY created DESC LIMIT 200', e.id).map((c) => ({ ...c, ...JSON.parse(c.data), data: undefined })),
       nombres: all('SELECT name FROM players WHERE event_id=? ORDER BY joined DESC LIMIT 300', e.id).map((x) => x.name) };
   });
   a('post', '/eventos/:id/terminar', (req) => { const e = elEvento(req); if (['lobby', 'end'].includes(JSON.parse(e.state).phase)) fail(409, 'Este concurso no está en marcha'); getRoom(e.id).command({ a: 'end' }); anota(req, 'Evento terminado', `${e.title} (${e.code})`); });
@@ -144,6 +144,17 @@ export function montarAdmin(app, { auth, fail, confirmPass, borraEvento, borraCu
     const e = elEvento(req), n = entero(req.body.aforo, 0, 2000) ?? fail(400, 'Pon una cifra entre 0 y 2000'), pagado = Math.max(0, ...all('SELECT DISTINCT plan FROM pagos WHERE event_id=? AND devuelto<importe', e.id).map((p) => PLANS[p.plan]?.capacity ?? 0));
     if (n < pagado) fail(409, `Este evento tiene pagado un plan de ${pagado} personas`);
     run('UPDATE events SET capacity=? WHERE id=?', n, e.id); anota(req, `Aforo cambiado a ${n}`, `${e.title} (${e.code})`);
+  });
+  // Un juego preparado para un cliente: se le deja una copia en su cuenta. Solo vale con los eventos propios, para no repartir los de otra persona.
+  a('post', '/eventos/:id/entregar', (req) => {
+    const e = elEvento(req), email = str(req.body.email, 200).toLowerCase();
+    if (e.user_id !== req.user.id) fail(403, 'Solo puedes entregar eventos creados en tu cuenta');
+    const u = get('SELECT id, email, suspendido FROM users WHERE email=?', email) || fail(404, 'No hay ninguna cuenta con ese correo. Pídele que se cree una, que es gratis.');
+    if (u.id === e.user_id) fail(409, 'Ese evento ya está en tu cuenta');
+    if (u.suspendido) fail(409, 'Esa cuenta está suspendida');
+    const nuevo = copiaEvento(e, u.id, e.title); anota(req, 'Juego a medida entregado', `${e.title}, a ${u.email}`);
+    if (correoOn) responde(u.email, { subject: `Tu juego está listo: ${e.title}`, body: `Ya tienes en tu cuenta el juego que hemos preparado para vosotros.\n\nMíralo con calma: puedes cambiar lo que quieras antes de jugar.\n\n**[Ver mi juego](/evento/${nuevo})**` });
+    return { id: nuevo, avisado: correoOn };
   });
   a('post', '/eventos/:id/borrar', async (req) => { await confirmPass(req); const e = elEvento(req); await borraEvento(e); anota(req, 'Evento borrado', `${e.title} (${e.code})`); });
 
@@ -213,7 +224,8 @@ export function montarAdmin(app, { auth, fail, confirmPass, borraEvento, borraCu
     const b = cuerpo(req, web()), v = {};
     for (const k of TEXTOS) {
       if (k === 'dudas') v.dudas = (Array.isArray(b.dudas) ? b.dudas : []).map((d) => [str(d?.[0], 200), str(d?.[1], 1200)]).filter(([x, y]) => x && y).slice(0, 30);
-      else if (k === 'altas') v.altas = b.altas !== false;
+      else if (k === 'altas' || k === 'medida') v[k] = b[k] !== false;
+      else if (k === 'medidaDesde') v[k] = b[k] === undefined ? web()[k] : entero(b[k], 0, 99999) ?? fail(400, 'Pon el precio en euros, sin decimales');
       else v[k] = str(b[k], k === 'bajada' ? 400 : 200);
     }
     for (const k of ['instagram', 'tiktok', 'facebook', 'linkedin', 'whatsapp']) if (v[k] && !/^https:\/\/[^\s"'<>]+$/.test(v[k])) fail(400, `La dirección de ${k} tiene que empezar por https://`);

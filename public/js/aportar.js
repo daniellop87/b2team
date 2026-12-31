@@ -25,11 +25,11 @@ function pide(ev, i = 0, mandadas = 0) {
   const f = h('form', { class: 'pila', onsubmit: act(async () => {
     if (p.tipo === 'foto' && !photo) throw new Error('Elige una foto');
     if (f.author) author = f.author.value;
-    await api(url, { peticion: p.id, author, text: f.text?.value, photo });
+    await api(url, { peticion: p.id, author, text: f.text?.value, photo, options: p.tipo === 'mentira' ? [f.falsa.value, f.v1.value, f.v2.value] : undefined });
     hechas.push(p.id); recuerda(); sigue(1);
   }) },
   ev.faltan.length > 1 && h('p', { class: 'suave' }, `${i + 1} de ${ev.faltan.length}`), h('h2', { tabindex: -1 }, p.text),
-  p.tipo === 'foto' ? eligeFoto((x) => { photo = x; }) : h('textarea', { name: 'text', rows: 3, maxlength: 240, required: true, 'aria-label': p.text, placeholder: 'Escribe aquí' }),
+  p.tipo === 'foto' ? eligeFoto((x) => { photo = x; }) : p.tipo === 'mentira' ? [['v1', 'Una verdad', 'He dormido en un aeropuerto'], ['v2', 'Otra verdad', 'Toco el acordeón'], ['falsa', 'La mentira', 'Nunca he visto el mar']].map(([name, l, placeholder]) => h('label', { class: 'campo' }, l, h('input', { name, placeholder, maxlength: 80, required: true, autocomplete: 'off' }))) : h('textarea', { name: 'text', rows: 3, maxlength: 240, required: true, 'aria-label': p.text, placeholder: 'Escribe aquí' }),
   !mandadas && h('label', { class: 'campo' }, 'Tu nombre', h('input', { name: 'author', value: author, required: true, maxlength: 40, autocomplete: 'name' })),
   h('button', { class: 'btn fuerte grande' }, 'Enviar'), h('button', { type: 'button', class: 'enlace', onclick: () => { if (f.author) author = f.author.value; sigue(0); } }, 'Esta me la salto'), letrita(p.tipo === 'foto' ? 'Manda solo fotos que puedas compartir. ' : ''));
   show(cab(ev), f, logo(null, 'firma'));

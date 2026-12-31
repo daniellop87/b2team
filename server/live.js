@@ -2,9 +2,11 @@ import { createHash, randomInt } from 'node:crypto';
 import { all, get, run, tx } from './db.js';
 import { suma } from './marketing.js';
 import { lectura } from '../public/js/locutor.js';
+import { bingoDe } from '../public/js/catalogo.js';
 import { cleanConfig, cleanSound, issue, number, SCORED, str, BINGO_CELLS, BINGO_COLS, BINGO_ROWS } from './items.js';
 
 export const LINE_POINTS = 500, BINGO_POINTS = 2000, BUZZ_POINTS = 1000;
+const BOLA_MS = +process.env.BOLA_MS || 5000, PALABRA_MS = +process.env.BOLA_MS || 8000; // entre bola y bola, si salen solas
 const NEAR_POINTS = [1000, 700, 500, 300, 200];
 // Cuenta atrás antes de cada prueba con tiempo, y pausas del modo automático.
 const INTRO_MS = Number(process.env.INTRO_MS ?? 4000), AUTO_REVEAL = 8000, AUTO_RANK = 6000, AUTO_SLIDE = 12000;
@@ -50,6 +52,8 @@ export function bingoCard(playerId, itemId, songCount) {
   const rank = idx.map((i) => createHash('sha256').update(`${playerId}:${itemId}:${i}`).digest('hex'));
   return idx.sort((a, b) => (rank[a] < rank[b] ? -1 : 1)).slice(0, BINGO_CELLS);
 }
+// El cartón de números va ordenado por columnas, como los de siempre.
+export function enColumnas(card) { const l = [...card].sort((a, b) => a - b); return card.map((_, i) => l[(i % BINGO_COLS) * BINGO_ROWS + Math.floor(i / BINGO_COLS)]); }
 export function checkBingo(card, marks, played) {
   const ok = card.map((song, i) => marks.has(i) && played.has(song));
   let line = false;
@@ -114,6 +118,7 @@ class Room {
     clearTimeout(this.timer);
     const s = this.state, auto = this.ev.config.auto, after = (ms, fn) => { this.timer = setTimeout(seguro(() => { if (!this.dead) fn(); }), Math.max(0, ms)); };
     if (s.phase === 'ready') after(s.deadline - Date.now(), () => this.openItem());
+    else if (s.phase === 'open' && s.solas) { if (!s.overlay && s.drawn < s.order.length) after(this.item.data.modo === 'numeros' ? BOLA_MS : PALABRA_MS, () => { this.saca(); this.push(); }); }
     else if (s.phase === 'open' && s.reto) { if (s.reto.estado === 'corre') after(s.deadline - Date.now(), () => this.finTurno()); }
     else if (s.phase === 'open' && s.deadline) after(s.deadline - Date.now() + 250, () => {
       // Una respuesta dada a tiempo puede venir todavía de camino desde un móvil con mala red.
@@ -177,7 +182,9 @@ class Room {
       case 'hide':
         if (['text', 'nube'].includes(this.item?.type) && this.answers.has(String(m.id)) && !s.hidden?.includes(String(m.id))) { s.hidden = [...new Set([...(s.hidden || []), String(m.id)])]; this.save(); }
         break;
-      case 'draw': if (bingo && s.drawn < s.order.length) { s.drawn++; s.shown = false; s.overlay = null; s.seq++; this.save(); } break;
+      case 'draw': if (bingo) this.saca(); break;
+      // Que salgan solas, sin tocar el mando. En el musical no, porque cada canción la pone quien presenta.
+      case 'solas': if (bingo && (this.item.data.modo || 'musica') !== 'musica') { s.solas = m.v === true; this.save(); if (s.solas && !s.drawn) this.saca(); else this.arm(); } break;
       case 'song': if (bingo && s.drawn) { s.shown = true; s.overlay = null; s.seq++; this.save(); } break;
       case 'right': if (buzzed) { s.winner = s.buzz[0]; this.reveal(); } break;
       case 'wrong': if (buzzed) { const p = s.buzz.shift(); s.out.push(p); this.pulsos.delete(p); s.seq++; this.save(); } break;
@@ -231,7 +238,7 @@ class Room {
     const patch = { itemId: it.id, vuelta: this.state.seq + 1, played: [...new Set([...(this.state.played || []), it.id])] };
     if (it.type === 'orden') { do patch.perm = shuffled(it.data.options.length); while (patch.perm.every((v, i) => v === i)); }
     if (it.type === 'pulsador') Object.assign(patch, { buzz: [], out: [], winner: null });
-    if (it.type === 'bingo') Object.assign(patch, { order: shuffled(it.data.songs.length), round: this.state.seq + 1, block: {}, drawn: 0, shown: false, line: null, bingo: null });
+    if (it.type === 'bingo') Object.assign(patch, { order: shuffled(it.data.songs.length), round: this.state.seq + 1, block: {}, drawn: 0, shown: false, solas: false, line: null, bingo: null });
     if (it.type === 'reto') {
       // Solo tienen turno los equipos con alguien dentro. Sin equipos se juega igual, sin repartir puntos.
       const hay = new Set([...this.players.values()].map((p) => p.team)), equipos = this.ev.config.teams.filter((t) => hay.has(t));
@@ -267,6 +274,7 @@ class Room {
       }
       if (it.type === 'numero') { const ids = [...this.answers.keys()], pts = nearPoints(ids.map((i) => this.answers.get(i).value), d.answer); ids.forEach((pid, i) => pay(pid, pts[i] * x)); }
       if (it.type === 'orden') for (const [pid, a] of this.answers) pay(pid, orderPoints(a.value, s.perm) * x);
+      if (it.type === 'union') { const g = new Map(this.union().map((u) => [u.name, u.points])); for (const pid of this.answers.keys()) pay(pid, (g.get(this.grupo(pid)) || 0) * x); }
       if (it.type === 'pulsador' && s.winner) this.award(s.winner, BUZZ_POINTS * x);
       if (s.reto) for (const p of this.players.values()) { const n = s.reto.puntos[s.reto.equipos.indexOf(p.team)]; if (n) this.award(p.id, n * d.points); }
       this.state = { ...s, phase: 'reveal', deadline: null, overlay: null, seq: s.seq + 1 };
@@ -296,7 +304,7 @@ class Room {
     if (s.deadline && Number.isFinite(m.ms) && m.ms >= 0) left += Math.min(margenRespuesta(sock), Math.max(0, it.data.time * 1000 - left - m.ms));
     if (left < -200) return;
     let value = m.value, points = 0;
-    if (it.type === 'quiz' || it.type === 'poll') {
+    if (['quiz', 'poll', 'union'].includes(it.type)) {
       if (!Number.isInteger(value) || value < 0 || value >= it.data.options.length) return;
       if (it.type === 'quiz' && value === it.data.correct) points = quizPoints(left, it.data.time * 1000);
     } else if (it.type === 'numero') {
@@ -360,8 +368,14 @@ class Room {
   }
   tell(role, msg) { const m = JSON.stringify(msg); for (const s of this.sockets) if (s.role === role) s.ws.send(m); }
   carta(pid) {
-    if (!this.cartas.has(pid)) this.cartas.set(pid, bingoCard(pid, this.item.id, this.item.data.songs.length));
+    if (!this.cartas.has(pid)) { const c = bingoCard(pid, this.item.id, this.item.data.songs.length); this.cartas.set(pid, this.item.data.modo === 'numeros' ? enColumnas(c) : c); }
     return this.cartas.get(pid);
+  }
+  // Saca la siguiente bola, palabra o canción. El título de una canción se queda tapado hasta que lo destape quien presenta.
+  saca() {
+    const s = this.state, { modo } = this.item.data;
+    if (s.drawn >= s.order.length) return;
+    s.drawn++; s.shown = Boolean(modo) && modo !== 'musica'; s.overlay = null; s.seq++; this.save(); this.arm();
   }
   // Quien canta a la vez que otro, y solo llega después por su red, lo comparte.
   aLaVez(que, pid, sock) { const c = this.cantan[que]; return !c.pids || (!c.pids.includes(pid) && Date.now() - c.t <= margenTurno(sock)); }
@@ -373,11 +387,11 @@ class Room {
     const it = this.item, s = this.state;
     if (it?.type !== 'bingo' || !this.players.has(pid) || (m.vuelta !== undefined && m.vuelta !== s.vuelta)) return null;
     if (s.phase !== 'open' && !(s.phase === 'reveal' && this.cantan.bingo.pids && this.aLaVez('bingo', pid, sock))) return null;
-    if (s.drawn < (s.block?.[pid] || 0)) return 'Has cantado en falso. Espera un par de canciones para volver a cantar';
+    if (s.drawn < (s.block?.[pid] || 0)) return `Has cantado en falso. Espera un par de ${bingoDe(this.item.data).plural} para volver a cantar`;
     const marks = new Set((Array.isArray(m.marks) ? m.marks : []).slice(0, BINGO_CELLS));
     const r = checkBingo(this.carta(pid), marks, new Set(s.order.slice(0, s.drawn)));
     // Cantar en falso cuesta: si no, bastaría con marcarlo todo y pulsar en cada canción.
-    if (r.wrong) { (s.block ??= {})[pid] = s.drawn + 3; this.save(); return 'Has marcado alguna canción que todavía no ha sonado'; }
+    if (r.wrong) { (s.block ??= {})[pid] = s.drawn + 3; this.save(); return bingoDe(this.item.data).falso; }
     if (r.full) {
       this.canta('bingo', pid);
       if (s.phase === 'open') this.reveal();
@@ -401,6 +415,17 @@ class Room {
       return { id: p.id, name: p.name, team: p.team, avatar: p.avatar, score: p.score, place, up: (this.prev.get(p.id) ?? place) - place };
     });
   }
+  // «Haz piña»: cada equipo puntúa según cuánta de su gente ha coincidido, de 0 (todos distintos) a 1000 (todos lo mismo). Sin equipos, la sala entera es uno.
+  grupo(pid) { return this.ev.config.teams.length ? this.players.get(pid)?.team || null : ''; }
+  union() {
+    const by = new Map();
+    for (const [pid, a] of this.answers) { const g = this.grupo(pid); if (g !== null) by.set(g, [...(by.get(g) || []), a.value]); }
+    return [...by].map(([name, l]) => {
+      const n = [0, 0, 0, 0]; for (const v of l) n[v]++;
+      const juntos = Math.max(...n);
+      return { name, juntos, de: l.length, points: l.length < 2 ? 0 : Math.round((juntos - 1) / (l.length - 1) * 20) * 50 };
+    }).sort((a, b) => b.points - a.points || b.de - a.de);
+  }
   teamRanking() {
     const by = new Map(this.ev.config.teams.map((t) => [t, []]));
     // Si se cambian los equipos con el concurso terminado, el resultado conserva los que jugaron.
@@ -413,12 +438,12 @@ class Room {
   views() {
     const s = this.state, it = this.item, d = it?.data, open = s.phase === 'open', done = s.phase === 'reveal', c = this.ev.config;
     const shown = it?.type === 'orden' && s.perm ? s.perm.map((i) => d.options[i]) : d?.options;
-    const item = it && { id: it.id, type: it.type, text: d.text, image: d.image, time: d.time, double: d.double, unveil: d.unveil, unit: d.unit,
+    const item = it && { id: it.id, type: it.type, text: d.text, image: d.image, time: d.time, double: d.double, unveil: d.unveil, unit: d.unit, modo: d.modo,
       // Durante la cuenta atrás nadie recibe las opciones: ni quien mire el código de la página.
       options: s.phase === 'ready' ? undefined : shown };
     const base = { phase: s.phase, overlay: s.overlay, seq: s.seq, title: this.ev.title, kind: this.ev.kind, code: this.ev.code, look: c.look, vuelta: s.vuelta,
       index: it ? this.playable.indexOf(it) + 1 : 0, total: this.playable.length, deadline: s.deadline, intro: s.intro || INTRO_MS, item, teams: c.teams };
-    if (it?.type === 'bingo') Object.assign(base, { round: s.round, drawn: s.drawn, songTotal: d.songs.length, line: s.line, bingo: s.bingo });
+    if (it?.type === 'bingo') Object.assign(base, { round: s.round, drawn: s.drawn, songTotal: d.songs.length, line: s.line, bingo: s.bingo, solas: s.solas });
     const r = s.reto, tarjeta = r && d.cards.length && r.estado === 'corre' ? d.cards[r.orden[r.carta % d.cards.length]] : undefined;
     if (r) base.reto = { rules: d.rules, together: d.together, valor: d.points, equipos: r.equipos, puntos: r.puntos, turno: r.turno, estado: r.estado, hechas: r.hechas };
     const who = (pid) => { const p = this.players.get(pid); return p && { name: p.name, team: p.team, avatar: p.avatar }; };
@@ -426,7 +451,8 @@ class Room {
     const rank = this.ranking(), result = {}, visible = [...this.answers].filter(([pid]) => !s.hidden?.includes(pid));
     if (it && done) {
       if (it.type === 'quiz') result.correct = d.correct;
-      if (it.type === 'quiz' || it.type === 'poll') result.counts = d.options.map((_, i) => [...this.answers.values()].filter((a) => a.value === i).length);
+      if (it.type === 'union') result.union = this.union();
+      if (['quiz', 'poll', 'union'].includes(it.type)) result.counts = d.options.map((_, i) => [...this.answers.values()].filter((a) => a.value === i).length);
       if (it.type === 'numero' || it.type === 'pulsador') result.answer = d.answer;
       if (it.type === 'numero') result.near = [...this.answers].map(([pid, a]) => ({ ...who(pid), value: a.value, points: a.points })).sort((a, b) => Math.abs(a.value - d.answer) - Math.abs(b.value - d.answer)).slice(0, 5);
       if (it.type === 'orden') { result.solution = d.options; result.perfect = [...this.answers.values()].filter((a) => a.value.every((v, i) => s.perm[v] === i)).length; }

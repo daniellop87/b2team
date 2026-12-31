@@ -18,6 +18,7 @@ const FABRICA = {
   boton: 'Montar mi concurso gratis',
   aviso: '', avisoEnlace: '',
   altas: true,
+  medida: true, medidaDesde: 295, // preparación a medida para empresas, en euros
   instagram: '', tiktok: '', facebook: '', linkedin: '', whatsapp: '',
   verificaGoogle: '', verificaBing: '',
   dudas: [

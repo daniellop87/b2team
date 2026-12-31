@@ -21,13 +21,19 @@ export const TIPOS = {
   empresa: { name: 'Equipo de empresa', short: 'Empresa', desc: 'Rompehielos, votaciones y retos por equipos, en sala o por videollamada.', theme: 'oficina', title: 'Encuentro de equipo', gente: ['persona conectada', 'personas conectadas'], bienvenida: 'Entra con tu móvil u ordenador' },
 };
 
+// Lo que cada persona cuenta de sí misma y los demás adivinan: se pide, se contesta desde el móvil y se convierte en preguntas.
+export const CONOCERSE = [
+  { icono: 'slide', name: '¿Quién es de pequeño?', desc: 'Cada persona manda una foto suya de pequeño y los demás adivinan quién es.', pide: ['foto', 'Una foto tuya de pequeño'] },
+  { icono: 'poll', name: 'Dos verdades y una mentira', desc: 'Cada persona cuenta tres cosas de sí misma. Hay que pillar la mentira.', pide: ['mentira', 'Dos verdades y una mentira sobre ti'] },
+  { icono: 'text', name: '¿Quién ha dicho esto?', desc: 'Cada persona cuenta algo que nadie sepa. A ver quién lo adivina.', pide: ['texto', 'Cuenta algo de ti que nadie sepa'] },
+];
 // Ideas para pedir a cada invitado antes del evento.
 export const IDEAS = {
   bar: [['texto', '¿Qué canción no puede faltar?'], ['texto', 'Cuenta algo de ti que nadie se crea'], ['foto', 'Una foto tuya de hace diez años']],
   boda: [['foto', 'Una foto tuya con la pareja'], ['texto', '¿Cómo conociste a la pareja?'], ['foto', 'Una foto tuya de pequeño'], ['texto', 'Un consejo para la pareja']],
   cumple: [['foto', 'Una foto tuya con quien cumple'], ['texto', '¿Cuál es tu mejor recuerdo juntos?'], ['foto', 'Una foto tuya de pequeño'], ['texto', '¿Qué le regalarías si el dinero diera igual?']],
   despedida: [['foto', 'La peor foto que tengas de quien se casa'], ['texto', 'Cuenta una anécdota que se pueda contar'], ['foto', 'Una foto tuya de pequeño'], ['texto', '¿Qué no hará nunca después de casarse?']],
-  empresa: [['foto', 'Una foto tuya de pequeño'], ['texto', '¿Cuál fue tu primer trabajo?'], ['texto', 'Cuenta algo de ti que nadie del equipo sepa'], ['foto', 'Una foto de tu mesa de trabajo']],
+  empresa: [['foto', 'Una foto tuya de pequeño'], ['mentira', 'Dos verdades y una mentira sobre ti'], ['texto', '¿Cuál fue tu primer trabajo?'], ['texto', 'Cuenta algo de ti que nadie sepa'], ['foto', 'Una foto de tu mesa de trabajo']],
 };
 
 // ---------- juegos ----------
@@ -36,13 +42,21 @@ export const PRUEBAS = {
   pulsador: { name: 'Pulsador', desc: 'El más rápido pulsa y responde en voz alta. Tú decides si vale.', regla: 'Pulsa el primero y responde en voz alta' },
   numero: { name: 'A ojo', desc: 'Una cifra. Gana quien más se acerque.', regla: 'Gana quien más se acerque' },
   orden: { name: 'Pon orden', desc: 'Colocar de tres a cinco cosas en su orden.', regla: 'Toca las opciones en el orden correcto' },
-  bingo: { name: 'Bingo musical', desc: 'Un cartón de canciones en cada móvil.', regla: 'Marca las canciones que suenen' },
+  bingo: { name: 'Bingo', desc: 'De números, de canciones o con vuestras palabras. Un cartón distinto en cada móvil.', regla: 'Marca en tu cartón lo que vaya saliendo' },
   poll: { name: 'Votación', desc: 'Sin respuesta correcta: a ver qué vota la sala.', regla: 'No hay respuesta mala: vota' },
+  union: { name: 'Haz piña', desc: 'Sin hablar, contesta lo mismo que tu equipo. Cuantos más coincidáis, más puntos.', regla: 'Sin hablar: elige lo que creas que elegirá tu equipo' },
   nube: { name: 'Nube de palabras', desc: 'Una palabra cada uno. Las repetidas crecen.', regla: 'Una o dos palabras' },
   text: { name: 'Respuesta libre', desc: 'Frases cortas que salen juntas en pantalla.', regla: 'Escribe lo que quieras' },
   reto: { name: 'Reto por equipos', desc: 'Mímica, relevos y juegos de pie. La pantalla lleva las reglas, el turno, el tiempo y los puntos.', regla: 'Se juega de pie, con tu equipo' },
   slide: { name: 'Foto o mensaje', desc: 'Una pausa para enseñar algo.', regla: '' },
 };
+// Los tres bingos: qué sale, cómo se llama y cómo se cuenta. Los eventos antiguos no llevan modo y son musicales.
+export const BINGOS = {
+  numeros: { name: 'De números', title: 'Bingo', uno: 'Bola', otra: 'Siguiente bola', primera: 'Primera bola', plural: 'bolas', regla: 'Marca en tu cartón los números que salgan', falso: 'Has marcado algún número que todavía no ha salido' },
+  palabras: { name: 'Con vuestras palabras', title: 'Bingo de palabras', uno: 'Palabra', otra: 'Siguiente palabra', primera: 'Primera palabra', plural: 'palabras', regla: 'Marca en tu cartón lo que vaya saliendo', falso: 'Has marcado algo que todavía no ha salido' },
+  musica: { name: 'Musical', title: 'Bingo musical', uno: 'Canción', otra: 'Siguiente canción', primera: 'Primera canción', plural: 'canciones', regla: 'Marca las canciones que reconozcas', falso: 'Has marcado alguna canción que todavía no ha sonado' },
+};
+export const bingoDe = (it) => BINGOS[it?.modo] || BINGOS.musica;
 // ---------- sonido ----------
 export const MUSICAS = { concurso: 'De concurso', fiesta: 'De fiesta', elegante: 'Elegante', noche: 'Nocturna' };
 export const musicaDe = (sound, look) => (Object.hasOwn(MUSICAS, sound?.style || '') ? sound.style : (TEMAS[look?.theme] || TEMAS.pina).musica);

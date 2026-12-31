@@ -38,16 +38,23 @@ Para abrirlo al público y cobrar, sigue [PUBLICAR.md](PUBLICAR.md).
 - **Pulsador**: quien pulsa primero responde en voz alta y el mando decide si vale (1000 puntos). Si falla, pasa a quien pulsó después.
 - **A ojo**: una cifra. Los cinco más cercanos cobran de 1000 a 200 puntos.
 - **Pon orden**: colocar de tres a cinco cosas; se puntúa cada una bien colocada.
-- **Bingo musical**: un cartón de 3 × 4 por móvil. La primera línea vale 500 puntos y el bingo 2000. La música la pone el local; la aplicación no reproduce canciones.
+- **Bingo**: un cartón de 3 × 4 por móvil. La primera línea vale 500 puntos y el bingo 2000. Hay tres: de números (del 1 al 90, con la pantalla sacando las bolas), con vuestras palabras (productos, nombres, frases de la empresa) y musical. Los dos primeros pueden avanzar solos. En el musical, la música la pone el local; la aplicación no reproduce canciones.
+- **Haz piña**: hay que contestar lo mismo que tu equipo sin hablar. Cada equipo se lleva de 0 a 1000 puntos según cuánta gente haya coincidido. Sin equipos, juega la sala entera.
 - **Votación**, **nube de palabras** y **respuesta libre**: sin puntos.
-- **Reto por equipos**: juegos de pie (mímica, relevos, dibujar). La pantalla lleva reglas, turno, tiempo y marcador; el mando enseña las tarjetas y da los puntos. Cada acierto suma a todas las personas del equipo. Hay siete ya escritos en la biblioteca.
+- **Reto por equipos**: juegos de pie (mímica, relevos, dibujar). La pantalla lleva reglas, turno, tiempo y marcador; el mando enseña las tarjetas y da los puntos. Cada acierto suma a todas las personas del equipo. En la biblioteca hay retos ya escritos para fiestas («Retos por equipos») y para hacer equipo («Para hacer equipo»), como la torre de papel, el nudo humano o la supervivencia en la Luna.
 - **Foto o mensaje**: una diapositiva.
 
 Las cuatro primeras pueden valer doble. Hay una biblioteca de preguntas ya escritas (`PACKS` en `server/templates.js`).
 
 Con equipos, la puntuación es la media de sus miembros.
 
+## Preparación a medida
+
+Servicio aparte de los planes: se ofrece en `/a-medida`, se pide con un formulario que llega a «Mensajes», y el presupuesto se acuerda y se cobra fuera de la aplicación. El precio de partida se cambia o se quita en el panel, en los textos de la web. El juego se prepara en la cuenta de quien administra y se deja en la del cliente con «Entregar a un cliente», en la ficha del evento. También se puede hacer por API o MCP con `admin_evento_entregar`.
+
 ## Peticiones a los invitados
+
+También se puede pedir «dos verdades y una mentira»: cada respuesta se convierte en una pregunta con la mentira como opción correcta. En «Añadir una prueba» hay accesos directos para los tres juegos de conocerse.
 
 En la pestaña «Invitados» se escriben hasta diez peticiones, como «una foto tuya de pequeño». Salen de una en una en `/aportar/…`, sin crear cuenta. Lo que contestan se convierte en preguntas de «¿quién ha sido?» con otros invitados como respuestas falsas.
 
@@ -73,7 +80,7 @@ Variables de entorno, todas opcionales:
 | `BASE_URL` | Dirección pública, por ejemplo `https://midominio.es`. Es la que llevan los QR |
 | `DATA_DIR` | Carpeta de la base de datos SQLite y las fotos (`./data`). Es lo que hay que copiar como respaldo |
 | `INTRO_MS` | Cuenta atrás antes de cada prueba, en milisegundos (4000; 0 la quita) |
-| `TRUST_PROXY` | `1` si hay un proxy inverso delante (Caddy, nginx). Tiene que dejar pasar WebSocket en `/ws` |
+| `TRUST_PROXY` | `1` si hay un proxy inverso delante (Caddy, nginx). `cloudflare` si se llega por un túnel de Cloudflare, y solo si no hay otro camino al servidor. Tiene que dejar pasar WebSocket en `/ws` |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Activan los cobros |
 | `SMTP_URL`, `CORREO_DE` | Envían los correos: contraseñas, avisos, respuestas y campañas. Necesitan también `BASE_URL` |
 | `CORREOS_POR_MINUTO` | Ritmo de envío de correos (30) |
