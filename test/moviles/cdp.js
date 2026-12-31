@@ -4,9 +4,11 @@ import WebSocket from 'ws';
 
 export const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function pagina(base, filtro = () => true, intentos = 60) {
+  let sordas = 0;
   for (let i = 0; i < intentos; i++) {
     const l = await fetch(`${base}/json`).then((r) => r.json()).catch(() => []), t = l.find((x) => x.type === 'page' && filtro(x));
-    if (t) return abre(`${base.replace('http', 'ws')}/devtools/page/${t.id}`);
+    // Un aparato recién encendido puede no contestar a la primera conexión: la página cambia de proceso mientras carga.
+    if (t) try { return await abre(`${base.replace('http', 'ws')}/devtools/page/${t.id}`); } catch (e) { if (++sordas === 4) throw e; console.log(`${e.message}. Se conecta otra vez.`); }
     await espera(500);
   }
   throw new Error('No aparece ninguna página');
@@ -21,7 +23,7 @@ async function abre(url) {
   });
   await new Promise((ok, mal) => { ws.on('open', ok); ws.on('error', mal); });
   const manda = (method, params = {}) => new Promise((ok, mal) => { espero.set(++n, { ok, mal }); ws.send(JSON.stringify({ id: n, method, params })); setTimeout(() => mal(new Error(`${method}: sin respuesta`)), 15000).unref(); });
-  await manda('Runtime.enable'); await manda('Page.enable');
+  try { await manda('Runtime.enable'); await manda('Page.enable'); } catch (e) { ws.terminate(); throw e; }
   const p = {
     errores, manda,
     async ev(fn, ...a) {
